@@ -1,7 +1,11 @@
 %%% @doc GPU side of a 3ds model: vertex buffers, materials, rendering.
 %%%
 %%%   {ok, Model} = glp_model:load("teapot.3ds"),     % current context
+%%%   {ok, Model} = glp_model:load(File, #{texture_path => [Dir]}),
 %%%   glp:exec(glp_model:render(Model, #{frame => 0})).
+%%%
+%%% Texture maps are looked up (name case ignored) in the model's own
+%%% directory, then in texture_path, and read with epx_image.
 %%%
 %%% Rendering is commands-as-data (glp:exec/1).  Every node's world
 %%% matrix is computed in Erlang from the keyframer hierarchy; an
@@ -11,20 +15,61 @@
 %%%   render(Model, #{override => #{<<"hour hand">> => RotMatrix}})
 %%%   render(Model, #{override => fun(Name, Frame) -> Matrix | identity end})
 -module(glp_model).
--export([load/1, build/1, render/2, bbox/1, bbox/2, node_names/1, info/1, free/1]).
+-export([load/1, load/2, build/1, build/2, render/2, bbox/1, bbox/2, node_names/1, info/1, free/1]).
 
 -include("../include/gl.hrl").
 
-load(File) ->
+load(File) -> load(File, #{}).
+
+load(File, Opts) ->
     case glp_3ds:load(File) of
-        {ok, M3} -> {ok, build(M3)};
+        {ok, M3} ->
+            Dirs = [filename:dirname(File) | maps:get(texture_path, Opts, [])],
+            {ok, build(M3, Opts#{texture_path => Dirs})};
         Error -> Error
     end.
 
-%% upload all meshes (needs a current glp context)
-build(M3 = #{meshes := Meshes, materials := Mats}) ->
+build(M3) -> build(M3, #{}).
+
+%% upload textures and meshes (needs a current glp context)
+build(M3 = #{meshes := Meshes, materials := Mats0}, Opts) ->
+    {Mats, Textures, Warnings} = load_textures(Mats0, maps:get(texture_path, Opts, [])),
     Gpu = maps:map(fun(_Name, Mesh) -> build_mesh(Mesh, Mats) end, Meshes),
-    #{m3 => with_nodes(M3), gpu => Gpu, bbox => bbox3(maps:values(Meshes))}.
+    M3a = M3#{warnings => maps:get(warnings, M3, []) ++ Warnings},
+    #{m3 => with_nodes(M3a), gpu => Gpu, textures => Textures,
+      bbox => bbox3(maps:values(Meshes))}.
+
+%% one GL texture per image file, shared by the materials that use it;
+%% a material gets tex => TexId when its map could be loaded
+load_textures(Mats, Dirs) ->
+    maps:fold(
+      fun(Name, Mat = #{texture := TexName}, {Ms, Texs, Ws}) when is_binary(TexName),
+                                                                   TexName =/= <<>> ->
+              case texture(TexName, Dirs, Texs) of
+                  {ok, Id, Texs1} ->
+                      {Ms#{Name => Mat#{tex => Id}}, Texs1, Ws};
+                  {error, Why, Texs1} ->
+                      W = lists:flatten(io_lib:format("texture ~ts: ~p", [TexName, Why])),
+                      {Ms, Texs1, [W | Ws]}
+              end;
+         (_Name, _Mat, Acc) -> Acc
+      end, {Mats, #{}, []}, Mats).
+
+texture(TexName, Dirs, Texs) ->
+    case maps:find(TexName, Texs) of
+        {ok, {ok, Id}} -> {ok, Id, Texs};
+        {ok, {error, Why}} -> {error, Why, Texs};
+        error ->
+            R = case glp_tex:find(TexName, Dirs) of
+                    false -> {error, not_found};
+                    File ->
+                        case glp_tex:load(File) of
+                            {ok, #{id := Id}} -> {ok, Id};
+                            {error, Why} -> {error, Why}
+                        end
+                end,
+            texture(TexName, Dirs, Texs#{TexName => R})
+    end.
 
 info(#{m3 := M3}) -> glp_3ds:summary(M3).
 
@@ -37,9 +82,13 @@ bbox(Model, []) -> bbox(Model);
 bbox(#{m3 := #{meshes := Ms}}, Hide) ->
     bbox3([M || {Name, M} <- maps:to_list(Ms), not lists:member(Name, Hide)]).
 
-free(#{gpu := Gpu}) ->
+free(Model = #{gpu := Gpu}) ->
     glp:deleteBuffers([Vbo || #{groups := Gs} <- maps:values(Gpu),
-                              #{vbo := Vbo} <- Gs]).
+                              #{vbo := Vbo} <- Gs]),
+    case [Id || {ok, Id} <- maps:values(maps:get(textures, Model, #{}))] of
+        [] -> ok;
+        Ids -> glp:deleteTextures(Ids)
+    end.
 
 %% files without a keyframer: one root node per mesh at its mesh matrix
 with_nodes(M3 = #{nodes := [], order := Order, meshes := Meshes}) ->
@@ -56,7 +105,8 @@ with_nodes(M3) -> M3.
 %% ---------------------------------------------------------------------
 
 build_mesh(#{verts := V, faces := Faces, smooth := Smooth0,
-             face_mats := FM, matrix := Matrix}, Mats) ->
+             face_mats := FM, matrix := Matrix} = Mesh, Mats) ->
+    UV = maps:get(uv, Mesh, undefined),
     NF = length(Faces),
     Smooth = case Smooth0 of undefined -> lists:duplicate(NF, 1); S -> S end,
     Corners = corner_normals(V, Faces, Smooth),
@@ -68,31 +118,52 @@ build_mesh(#{verts := V, faces := Faces, smooth := Smooth0,
     Rest = [I || I <- lists:seq(0, NF - 1), not maps:is_key(I, Assigned)],
     Groups0 = [{maps:get(Name, Mats, default_material()), Ix} || {Name, Ix} <- FM]
         ++ [{default_material(), Rest} || Rest =/= []],
-    Groups = [upload(Mat, Ix, V, FaceData) || {Mat, Ix} <- Groups0, Ix =/= []],
+    Groups = [upload(Mat, Ix, V, UV, FaceData) || {Mat, Ix} <- Groups0, Ix =/= []],
     #{groups => Groups, matrix => Matrix}.
 
 default_material() ->
     #{name => <<"default">>, ambient => {0.3, 0.3, 0.3}, diffuse => {0.7, 0.7, 0.7},
       specular => {0.2, 0.2, 0.2}, shininess => 0.2, transparency => 0.0}.
 
-upload(Mat, Ix, V, FaceData) ->
+%% textured groups (material map loaded and the mesh has mapping
+%% coordinates) get position, normal and uv, 32 bytes per vertex,
+%% others position and normal, 24 bytes
+upload(Mat, Ix, V, UV, FaceData) ->
+    Tex = case {maps:get(tex, Mat, none), UV} of
+              {none, _} -> none;
+              {_, undefined} -> none;
+              {_, _} when tuple_size(UV) < tuple_size(V) -> none;
+              {Id, _} -> Id
+          end,
+    Vert = case Tex of
+               none -> fun(I, N) -> vertex(element(I + 1, V), N) end;
+               _ -> fun(I, N) -> vertex(element(I + 1, V), N, element(I + 1, UV)) end
+           end,
     Bin = [begin
                {{A, B, C}, {NA, NB, NC}} = element(I + 1, FaceData),
-               [vertex(element(A + 1, V), NA), vertex(element(B + 1, V), NB),
-                vertex(element(C + 1, V), NC)]
+               [Vert(A, NA), Vert(B, NB), Vert(C, NC)]
            end || I <- Ix],
     [Vbo] = glp:genBuffers(1),
     glp:bindBuffer(?GL_ARRAY_BUFFER, Vbo),
     glp:bufferData(?GL_ARRAY_BUFFER, glp:data(Bin), ?GL_STATIC_DRAW),
-    #{vbo => Vbo, count => 3 * length(Ix), mat => material_cmds(Mat),
+    #{vbo => Vbo, count => 3 * length(Ix), tex => Tex,
+      mat => material_cmds(Mat, Tex =/= none),
       transparent => maps:get(transparency, Mat, 0.0) > 0.01}.
 
 vertex({X, Y, Z}, {NX, NY, NZ}) ->
     <<X:32/float-native, Y:32/float-native, Z:32/float-native,
       NX:32/float-native, NY:32/float-native, NZ:32/float-native>>.
 
+%% 3ds v grows upwards, image rows are stored top first
+vertex(P, N, {U, V}) ->
+    <<(vertex(P, N))/binary, U:32/float-native, (1.0 - V):32/float-native>>.
+
+%% a texture map replaces the diffuse colour (the texture is modulated
+%% by the lit white material)
+material_cmds(M, true) ->
+    material_cmds(M#{ambient => {1.0, 1.0, 1.0}, diffuse => {1.0, 1.0, 1.0}}, false);
 material_cmds(#{ambient := {AR, AG, AB}, diffuse := {DR, DG, DB},
-                specular := {SR, SG, SB}, shininess := Sh} = M) ->
+                specular := {SR, SG, SB}, shininess := Sh} = M, false) ->
     Alpha = 1.0 - maps:get(transparency, M, 0.0),
     [{materialfv, ?GL_FRONT_AND_BACK, ?GL_AMBIENT, {AR, AG, AB, Alpha}},
      {materialfv, ?GL_FRONT_AND_BACK, ?GL_DIFFUSE, {DR, DG, DB, Alpha}},
@@ -181,12 +252,24 @@ render(#{m3 := M3, gpu := Gpu}, Opts) ->
                {disable, ?GL_BLEND}]
      end].
 
-draw(#{vbo := Vbo, count := N, mat := Mat}, MM) ->
+draw(#{vbo := Vbo, count := N, mat := Mat, tex := none}, MM) ->
     [pushMatrix, {multMatrixf, MM}, Mat,
      {bindBuffer, ?GL_ARRAY_BUFFER, Vbo},
      {vertexPointer, 3, ?GL_FLOAT, 24, 0},
      {normalPointer, ?GL_FLOAT, 24, 12},
      {drawArrays, ?GL_TRIANGLES, 0, N},
+     popMatrix];
+draw(#{vbo := Vbo, count := N, mat := Mat, tex := Tex}, MM) ->
+    [pushMatrix, {multMatrixf, MM}, Mat,
+     {enable, ?GL_TEXTURE_2D}, {bindTexture, ?GL_TEXTURE_2D, Tex},
+     {enableClientState, ?GL_TEXTURE_COORD_ARRAY},
+     {bindBuffer, ?GL_ARRAY_BUFFER, Vbo},
+     {vertexPointer, 3, ?GL_FLOAT, 32, 0},
+     {normalPointer, ?GL_FLOAT, 32, 12},
+     {texCoordPointer, 2, ?GL_FLOAT, 32, 24},
+     {drawArrays, ?GL_TRIANGLES, 0, N},
+     {disableClientState, ?GL_TEXTURE_COORD_ARRAY},
+     {bindTexture, ?GL_TEXTURE_2D, 0}, {disable, ?GL_TEXTURE_2D},
      popMatrix].
 
 mesh_of(#{instance := I, name := Name}, Gpu) when is_binary(I), I =/= <<>> ->
