@@ -10,5 +10,5 @@ clean:
 	@if [ -d "test" -a -f "test/Makefile" ]; then (cd test && $(MAKE) clean); fi
 #@END-DIR-DEFAULT-RULES@
 
-src/glp_api.hrl c_src/glp_enc.i: c_src/glp_ops.h gen_src/glp_gen.erl
+src/glp_api.hrl c_src/glp_enc.i: c_src/glp_ops.h c_src/glp_ops_gl.h gen_src/glp_gen.erl
 	$(MAKE) -C gen_src glp

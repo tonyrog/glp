@@ -9,14 +9,21 @@
 -export([main/1]).
 
 main([In, Out, OutC]) ->
-    {ok, Bin} = file:read_file(In),
-    {match, Ms} = re:run(Bin, "^OP\\((\\w+),\\s*\"([^\"]*)\"",
-                         [global, multiline, {capture, all_but_first, list}]),
-    Ops = [{Name, Sig} || [Name, Sig] <- Ms],
+    Ops = read_ops(In),
     ok = file:write_file(Out, gen(Ops)),
     ok = file:write_file(OutC, gen_c(Ops)),
     io:format("glp_gen: ~w ops -> ~s, ~s~n", [length(Ops), Out, OutC]),
     halt(0).
+
+%% the ops of a file and of the op files it #includes, in order
+read_ops(File) ->
+    {ok, Bin} = file:read_file(File),
+    {match, Ms} = re:run(Bin, "^(?:OP\\((\\w+),\\s*\"([^\"]*)\"|#include \"(glp_ops\\w*\\.h)\")",
+                         [global, multiline, {capture, all_but_first, list}]),
+    lists:flatmap(
+      fun([Name, Sig]) -> [{Name, Sig}];
+         ([_, _, Inc]) -> read_ops(filename:join(filename:dirname(File), Inc))
+      end, Ms).
 
 %% C encoders
 gen_c(Ops) ->

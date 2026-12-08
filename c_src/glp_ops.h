@@ -103,6 +103,20 @@ OP(texImage2D,      "uiiiiiuup", glTexImage2D,
    fp_glTexImage2D(AU(0),AI(1),AI(2),AI(3),AI(4),AI(5),AU(6),AU(7),AP(8)))
 OP(deleteTextures,  "L",    glDeleteTextures, fp_glDeleteTextures(ALEN(0),AUV(0)))
 
+/* framebuffer objects (GL 3.0 / ARB_framebuffer_object), offscreen */
+OP(bindFramebuffer,      "uu",   glBindFramebuffer, fp_glBindFramebuffer(AU(0),AU(1)))
+OP(deleteFramebuffers,   "L",    glDeleteFramebuffers,
+   fp_glDeleteFramebuffers(ALEN(0),AUV(0)))
+OP(framebufferRenderbuffer, "uuuu", glFramebufferRenderbuffer,
+   fp_glFramebufferRenderbuffer(AU(0),AU(1),AU(2),AU(3)))
+OP(framebufferTexture2D, "uuuui", glFramebufferTexture2D,
+   fp_glFramebufferTexture2D(AU(0),AU(1),AU(2),AU(3),AI(4)))
+OP(bindRenderbuffer,     "uu",   glBindRenderbuffer, fp_glBindRenderbuffer(AU(0),AU(1)))
+OP(deleteRenderbuffers,  "L",    glDeleteRenderbuffers,
+   fp_glDeleteRenderbuffers(ALEN(0),AUV(0)))
+OP(renderbufferStorage,  "uuii", glRenderbufferStorage,
+   fp_glRenderbufferStorage(AU(0),AU(1),AI(2),AI(3)))
+
 /* display lists */
 OP(newList,         "uu",   glNewList,     fp_glNewList(AU(0),AU(1)))
 OP(endList,         "",     glEndList,     fp_glEndList())
@@ -121,5 +135,18 @@ OP(genTextures, "iR",      glGenTextures,REPLY(1, gen_names(E, fp_glGenTextures,
 OP(genLists,    "iR",      glGenLists,   REPLY(1, enif_make_uint(E, fp_glGenLists(AI(0)))))
 OP(readPixels,  "iiiiuuR", glReadPixels,
    REPLY(6, read_pixels(E, AI(0),AI(1),AI(2),AI(3),AU(4),AU(5))))
+OP(readImage,   "iiiiuuR", glReadPixels,   /* rows top first */
+   REPLY(6, read_image(E, AI(0),AI(1),AI(2),AI(3),AU(4),AU(5))))
+OP(genFramebuffers,  "iR", glGenFramebuffers,
+   REPLY(1, gen_names(E, fp_glGenFramebuffers, AI(0))))
+OP(genRenderbuffers, "iR", glGenRenderbuffers,
+   REPLY(1, gen_names(E, fp_glGenRenderbuffers, AI(0))))
+OP(checkFramebufferStatus, "uR", glCheckFramebufferStatus,
+   REPLY(1, enif_make_uint(E, fp_glCheckFramebufferStatus(AU(0)))))
 OP(finish,      "R",       glFinish,     { fp_glFinish(); REPLY(0, ATOM(ok)); })
 OP(stats,       "R",       none,         REPLY(0, ctx_stats(E, c)))
+
+/* the rest of the GL API, generated from the GL headers
+   (gen_src/glp_gen_gl.erl, make -C gen_src gl), hand written ops above
+   take precedence */
+#include "glp_ops_gl.h"

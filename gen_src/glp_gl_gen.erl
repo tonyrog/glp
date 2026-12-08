@@ -18,58 +18,27 @@
 %% %CopyrightEnd%
 %%
 %%%-------------------------------------------------------------------
-%%% File    : gl_gen.erl
+%%% File    : glp_gl_gen.erl
 %%% Author  : Dan Gudmundsson <dgud@erix.ericsson.se>
 %%% Description : 
 %%%
 %%% Created : 16 Apr 2007 by Dan Gudmundsson <dgud@erix.ericsson.se>
 %%%-------------------------------------------------------------------
--module(gl_gen).
+-module(glp_gl_gen).
 
--export([code/0]).
+%% glp: only the front end is used, by glp_gen_gl.erl: parse_gl_defs/1
+%% and setup/2. Dan's wx entry points (code/0, gen_code/0) and back ends
+%% (gl_gen_nif, gl_gen_doc, gl_scan_doc) are not part of glp.
 
 -include_lib("xmerl/include/xmerl.hrl").
--include("gl_gen.hrl").
+-include("glp_gl_gen.hrl").
 
 -import(lists, [foldl/3,foldr/3,reverse/1,reverse/2,keysearch/3,map/2,filter/2]).
 -import(proplists, [get_value/2,get_value/3]).
 
--import(gen_util,[uppercase_all/1]).
+-import(glp_gen_util,[uppercase_all/1]).
 
 -compile(export_all).
-
-code() ->  safe(fun gen_code/0,true).
-
-devcode() -> spawn(fun() -> safe(fun gen_code/0,false) end).
-
-safe(What, QuitOnErr) ->
-    try 
-	What(),
-	io:format("Completed successfully~n~n", []),
-	QuitOnErr andalso gen_util:halt(0)
-    catch Err:Reason:Stacktrace ->
-	    io:format("Error ~p: ~p:~p~n  ~p~n", 
-		      [get(current_func),Err,Reason,Stacktrace]),
-	    (catch gen_util:close()),
-	    timer:sleep(1999),
-	    QuitOnErr andalso gen_util:halt(1)
-    end.
-
-gen_code() ->
-    {ok, Opts0} = file:consult("glapi.conf"),
-    erase(func_id),
-    Opts = init_defs(Opts0),
-    GLUDefs = parse_glu_defs(Opts),
-    GLDefs  = parse_gl_defs(Opts),
-    {GLUDefines,GLUFuncs} = setup(GLUDefs, Opts),
-    {GLDefines,GLFuncs}   = setup(GLDefs, Opts),
-    gl_gen_erl:glu_defines(GLUDefines),
-    GluNifs = gl_gen_erl:glu_api(GLUFuncs),
-    gl_gen_erl:gl_defines(GLDefines),
-    gl_gen_erl:gl_api(GLFuncs, GluNifs),
-    gl_gen_nif:gen(GLFuncs,GLUFuncs),
-    gl_gen_doc:gen(GLFuncs,GLUFuncs),
-    ok.
 
 init_defs(Opts0) ->
     Opts0.

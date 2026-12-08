@@ -25,6 +25,8 @@
 -module(glp_view).
 -export([show/1, show/2, main/1, snapshot/3, help/0]).
 -export([needles/2]).
+%% for embedding (e.g. offscreen in an epxw window), see glp_epxw
+-export([load/2, setup/2, scene/1, input/2, tick/2, free/1]).
 
 -include("../include/gl.hrl").
 
@@ -54,13 +56,7 @@ show(File, Opts) ->
     {Ctx, Win} = open_window(File, maps:get(window, Opts, epx)),
     glp:make_current(Ctx),
     help(),
-    S0 = #{ctx => Ctx, win => Win, opts => Opts, w => ?W, h => ?H,
-           t => 0.0, paused => false,
-           spin => maps:get(spin, Opts, 20.0) /= 0,
-           wire => false, grid => true, box => false,
-           needles => true, drag => none,
-           fps => {now_ms(), 0, 0.0}},
-    S1 = reset_view(S0),
+    S1 = (initial(Opts))#{ctx => Ctx, win => Win},
     case open(File, S1) of
         {ok, S2} ->
             setup(?W, ?H),
@@ -72,6 +68,40 @@ show(File, Opts) ->
             Error
     end.
 
+initial(Opts) ->
+    reset_view(#{ctx => undefined, win => undefined, opts => Opts,
+                 w => ?W, h => ?H, t => maps:get(t, Opts, 0.0), paused => false,
+                 spin => maps:get(spin, Opts, 20.0) /= 0,
+                 wire => false, grid => maps:get(grid, Opts, true), box => false,
+                 needles => true, drag => none,
+                 fps => {now_ms(), 0, 0.0}}).
+
+%% ---------------------------------------------------------------------
+%% embedding API: the caller owns the context and the drawable
+%%
+%%   {ok, V} = glp_view:load(File, Opts),     % current glp context
+%%   glp_view:setup(W, H),                    % GL state, once per context
+%%   glp:exec(glp_view:scene(V#{w => W, h => H})),
+%%   glp:exec(glp_view:scene(V#{w => W, h => H, sub => {X, Y, SW, SH}})),
+%%       renders only the SW x SH part at X,Y (from the top left) of the
+%%       W x H image, into a SW x SH viewport
+%%   V1 = glp_view:input(Event, V),           % internal events, see event/2
+%%   V2 = glp_view:tick(V1, Seconds),         % animation and spin
+%% ---------------------------------------------------------------------
+
+load(File, Opts) ->
+    open(File, initial(Opts)).
+
+free(V) -> close_model(V).
+
+input(Ev, V) ->
+    case event(Ev, V) of
+        quit -> V;
+        V1 -> V1
+    end.
+
+tick(V, Dt) -> advance(V, Dt).
+
 %% ---------------------------------------------------------------------
 %% window: epx makes the window and delivers the input events, glp only
 %% puts a GL context on it
@@ -79,19 +109,33 @@ show(File, Opts) ->
 
 open_window(File, epx) ->
     epx:start(),
+    %% the buttons must be listed: with only wheel in the mask epx lets
+    %% the wheel through and drops left/middle/right (and drag motion)
     Win = epx:window_create(60, 60, ?W, ?H,
-                            [key_press, button_press, button_release,
-                             motion, wheel, resize]),
+                            [key_press, button_press, button_release, motion,
+                             left, middle, right, wheel, resize]),
     epx:window_attach(Win),
-    epx:window_adjust(Win, [{name, filename:basename(File)}]),
+    %% GL redraws the whole window: no X background, or every resize
+    %% (and the time before the first frame) flashes white
+    epx:window_adjust(Win, [{name, filename:basename(File)}, {background, none}]),
     Xid = wait_xid(Win, 100),
     {ok, Ctx} = glp:create_context(#{window => Xid, swap_interval => 1}),
+    blank(Ctx),
     {Ctx, Win};
 open_window(File, glp) ->
     {ok, Ctx} = glp:create_context(#{width => ?W, height => ?H,
                                      title => filename:basename(File),
                                      swap_interval => 1}),
+    blank(Ctx),
     {Ctx, undefined}.
+
+%% a first, empty frame in the background colour while the model loads
+blank(Ctx) ->
+    glp:with(Ctx, fun() ->
+                          glp:exec([{clearColor, 0.12, 0.13, 0.16, 1.0},
+                                    {clear, ?GL_COLOR_BUFFER_BIT}]),
+                          glp:swapBuffers()
+                  end).
 
 %% the backend creates the X window asynchronously
 wait_xid(_Win, 0) -> error(no_window);
@@ -117,12 +161,7 @@ snapshot(File, Png, Opts) ->
     {ok, Ctx} = glp:create_context(#{width => ?W, height => ?H, debug => true,
                                      title => filename:basename(File)}),
     glp:make_current(Ctx),
-    S0 = reset_view(#{ctx => Ctx, win => undefined, opts => Opts#{spin => 0}, w => ?W, h => ?H,
-                      t => maps:get(t, Opts, 0.0), paused => true,
-                      spin => false, wire => false,
-                      grid => maps:get(grid, Opts, true),
-                      box => false, needles => true, drag => none,
-                      fps => {now_ms(), 0, 0.0}}),
+    S0 = (initial(Opts#{spin => 0}))#{ctx => Ctx, paused => true},
     {ok, S} = open(File, S0),
     setup(?W, ?H),
     glp:exec(scene(S)),
@@ -377,13 +416,14 @@ scene(S = #{model := Model, t := T, w := W, h := H, center := {CX, CY, CZ},
     Far = D + 4 * R,
     A = W / max(1, H),
     Top = Near * ?TAN,
+    {L, Rt, B, Tp} = sub_frustum(maps:get(sub, S, none), -Top * A, Top * A, -Top, Top, W, H),
     Animate = animate_fun(S, Opts),
     {Start, End} = maps:get(frames, maps:get(m3, Model)),
     Frame = Start + (End - Start) * frac(T / 4),
     [{clearColor, 0.12, 0.13, 0.16, 1.0},
      {clear, ?GL_COLOR_BUFFER_BIT bor ?GL_DEPTH_BUFFER_BIT},
      {matrixMode, ?GL_PROJECTION}, loadIdentity,
-     {frustum, -Top * A, Top * A, -Top, Top, Near, Far},
+     {frustum, L, Rt, B, Tp, Near, Far},
      {matrixMode, ?GL_MODELVIEW}, loadIdentity,
      %% head lights, in eye space
      {lightfv, ?GL_LIGHT0, ?GL_POSITION, {0.4, 0.6, 1.0, 0.0}},
@@ -401,6 +441,12 @@ scene(S = #{model := Model, t := T, w := W, h := H, center := {CX, CY, CZ},
      glp_model:render(Model, #{frame => Frame, hide => hidden(S),
                                override => fun(N, _F) -> Animate(N, T) end}),
      {polygonMode, ?GL_FRONT_AND_BACK, ?GL_FILL}].
+
+%% the part {X, Y, SW, SH} (pixels, from the top left) of a W x H image
+sub_frustum(none, L, R, B, T, _W, _H) -> {L, R, B, T};
+sub_frustum({X, Y, SW, SH}, L, R, B, T, W, H) ->
+    FX = (R - L) / W, FY = (T - B) / H,
+    {L + X * FX, L + (X + SW) * FX, T - (Y + SH) * FY, T - Y * FY}.
 
 animate_fun(#{needles := true}, Opts) ->
     maps:get(animate, Opts, fun needles/2);

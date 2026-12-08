@@ -18,20 +18,20 @@
 %% %CopyrightEnd%
 %%
 %%%-------------------------------------------------------------------
-%%% File    : gl_gen_erl.erl
+%%% File    : glp_gl_gen_erl.erl
 %%% Author  : Dan Gudmundsson <dgud@erix.ericsson.se>
 %%% Description :
 %%%
 %%% Created : 18 Apr 2007 by Dan Gudmundsson <dgud@erix.ericsson.se>
 %%%-------------------------------------------------------------------
--module(gl_gen_erl).
+-module(glp_gl_gen_erl).
 
--include("gl_gen.hrl").
+-include("glp_gl_gen.hrl").
 
 -compile([export_all, nowarn_export_all]).
 
 -import(lists, [foldl/3,foldr/3,reverse/1, keysearch/3, map/2, filter/2, max/1]).
--import(gen_util, [lowercase/1, lowercase_all/1, uppercase/1, uppercase_all/1,
+-import(glp_gen_util, [lowercase/1, lowercase_all/1, uppercase/1, uppercase_all/1,
 		   open_write/1, open_write/2, close/0, erl_copyright/0, w/2,
 		   args/3, args/4, strip_name/2]).
 

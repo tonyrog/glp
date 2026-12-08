@@ -1,9 +1,7 @@
 %%
 %% %CopyrightBegin%
 %%
-%% SPDX-License-Identifier: Apache-2.0
-%%
-%% Copyright Ericsson AB 2008-2025. All Rights Reserved.
+%% Copyright Ericsson AB 2008-2026. All Rights Reserved.
 %%
 %% Licensed under the Apache License, Version 2.0 (the "License");
 %% you may not use this file except in compliance with the License.
@@ -813,7 +811,7 @@
 -define(GL_ATI_blend_equation_separate, 1).
 -define(GL_ALPHA_BLEND_EQUATION_ATI, 16#883D).
 -define(GL_OES_EGL_image, 1).
--define(GL_GLEXT_VERSION, 20190805).
+-define(GL_GLEXT_VERSION, 20220530).
 -define(GL_VERSION_1_4, 1).
 -define(GL_BLEND_DST_RGB, 16#80C8).
 -define(GL_BLEND_SRC_RGB, 16#80C9).
@@ -3153,6 +3151,7 @@
 -define(GL_422_AVERAGE_EXT, 16#80CE).
 -define(GL_422_REV_AVERAGE_EXT, 16#80CF).
 -define(GL_EXT_EGL_image_storage, 1).
+-define(GL_EXT_EGL_sync, 1).
 -define(GL_EXT_abgr, 1).
 -define(GL_ABGR_EXT, 16#8000).
 -define(GL_EXT_bgra, 1).
@@ -3360,7 +3359,6 @@
 -define(GL_PROGRAM_POINT_SIZE_EXT, 16#8642).
 -define(GL_EXT_gpu_program_parameters, 1).
 -define(GL_EXT_gpu_shader4, 1).
--define(GL_VERTEX_ATTRIB_ARRAY_INTEGER_EXT, 16#88FD).
 -define(GL_SAMPLER_1D_ARRAY_EXT, 16#8DC0).
 -define(GL_SAMPLER_2D_ARRAY_EXT, 16#8DC1).
 -define(GL_SAMPLER_BUFFER_EXT, 16#8DC2).
@@ -3388,6 +3386,7 @@
 -define(GL_UNSIGNED_INT_SAMPLER_BUFFER_EXT, 16#8DD8).
 -define(GL_MIN_PROGRAM_TEXEL_OFFSET_EXT, 16#8904).
 -define(GL_MAX_PROGRAM_TEXEL_OFFSET_EXT, 16#8905).
+-define(GL_VERTEX_ATTRIB_ARRAY_INTEGER_EXT, 16#88FD).
 -define(GL_EXT_histogram, 1).
 -define(GL_HISTOGRAM_EXT, 16#8024).
 -define(GL_PROXY_HISTOGRAM_EXT, 16#8025).
@@ -3632,6 +3631,7 @@
 -define(GL_ATOMIC_COUNTER_BARRIER_BIT_EXT, 16#00001000).
 -define(GL_ALL_BARRIER_BITS_EXT, 16#FFFFFFFF).
 -define(GL_EXT_shader_integer_mix, 1).
+-define(GL_EXT_shader_samples_identical, 1).
 -define(GL_EXT_shadow_funcs, 1).
 -define(GL_EXT_shared_texture_palette, 1).
 -define(GL_SHARED_TEXTURE_PALETTE_EXT, 16#81FB).
@@ -3859,6 +3859,8 @@
 -define(GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 16#8C4F).
 -define(GL_EXT_texture_sRGB_R8, 1).
 -define(GL_SR8_EXT, 16#8FBD).
+-define(GL_EXT_texture_sRGB_RG8, 1).
+-define(GL_SRG8_EXT, 16#8FBE).
 -define(GL_EXT_texture_sRGB_decode, 1).
 -define(GL_TEXTURE_SRGB_DECODE_EXT, 16#8A48).
 -define(GL_DECODE_EXT, 16#8A49).
@@ -3885,6 +3887,25 @@
 -define(GL_RG_SNORM, 16#8F91).
 -define(GL_RGB_SNORM, 16#8F92).
 -define(GL_RGBA_SNORM, 16#8F93).
+-define(GL_EXT_texture_storage, 1).
+-define(GL_TEXTURE_IMMUTABLE_FORMAT_EXT, 16#912F).
+-define(GL_RGBA32F_EXT, 16#8814).
+-define(GL_RGB32F_EXT, 16#8815).
+-define(GL_ALPHA32F_EXT, 16#8816).
+-define(GL_LUMINANCE32F_EXT, 16#8818).
+-define(GL_LUMINANCE_ALPHA32F_EXT, 16#8819).
+-define(GL_RGBA16F_EXT, 16#881A).
+-define(GL_RGB16F_EXT, 16#881B).
+-define(GL_ALPHA16F_EXT, 16#881C).
+-define(GL_LUMINANCE16F_EXT, 16#881E).
+-define(GL_LUMINANCE_ALPHA16F_EXT, 16#881F).
+-define(GL_BGRA8_EXT, 16#93A1).
+-define(GL_R8_EXT, 16#8229).
+-define(GL_RG8_EXT, 16#822B).
+-define(GL_R32F_EXT, 16#822E).
+-define(GL_RG32F_EXT, 16#8230).
+-define(GL_R16F_EXT, 16#822D).
+-define(GL_RG16F_EXT, 16#822F).
 -define(GL_EXT_texture_swizzle, 1).
 -define(GL_TEXTURE_SWIZZLE_R_EXT, 16#8E42).
 -define(GL_TEXTURE_SWIZZLE_G_EXT, 16#8E43).
@@ -4205,8 +4226,12 @@
 -define(GL_PROXY_TEXTURE_2D_STACK_MESAX, 16#875C).
 -define(GL_TEXTURE_1D_STACK_BINDING_MESAX, 16#875D).
 -define(GL_TEXTURE_2D_STACK_BINDING_MESAX, 16#875E).
+-define(GL_MESA_framebuffer_flip_x, 1).
+-define(GL_FRAMEBUFFER_FLIP_X_MESA, 16#8BBC).
 -define(GL_MESA_framebuffer_flip_y, 1).
 -define(GL_FRAMEBUFFER_FLIP_Y_MESA, 16#8BBB).
+-define(GL_MESA_framebuffer_swap_xy, 1).
+-define(GL_FRAMEBUFFER_SWAP_XY_MESA, 16#8BBD).
 -define(GL_MESA_pack_invert, 1).
 -define(GL_PACK_INVERT_MESA, 16#8758).
 -define(GL_MESA_program_binary_formats, 1).
@@ -4512,6 +4537,7 @@
 -define(GL_DETACHED_BUFFERS_NV, 16#95AB).
 -define(GL_MAX_DETACHED_TEXTURES_NV, 16#95AC).
 -define(GL_MAX_DETACHED_BUFFERS_NV, 16#95AD).
+-define(GL_NV_memory_object_sparse, 1).
 -define(GL_NV_mesh_shader, 1).
 -define(GL_MESH_SHADER_NV, 16#9559).
 -define(GL_TASK_SHADER_NV, 16#955A).
@@ -4766,6 +4792,9 @@
 -define(GL_NV_primitive_restart, 1).
 -define(GL_PRIMITIVE_RESTART_NV, 16#8558).
 -define(GL_PRIMITIVE_RESTART_INDEX_NV, 16#8559).
+-define(GL_NV_primitive_shading_rate, 1).
+-define(GL_SHADING_RATE_IMAGE_PER_PRIMITIVE_NV, 16#95B1).
+-define(GL_SHADING_RATE_IMAGE_PALETTE_COUNT_NV, 16#95B2).
 -define(GL_NV_query_resource, 1).
 -define(GL_QUERY_RESOURCE_TYPE_VIDMEM_ALLOC_NV, 16#9540).
 -define(GL_QUERY_RESOURCE_MEMTYPE_VIDMEM_NV, 16#9542).
@@ -5012,6 +5041,12 @@
 -define(GL_HILO8_NV, 16#885E).
 -define(GL_SIGNED_HILO8_NV, 16#885F).
 -define(GL_FORCE_BLUE_TO_ONE_NV, 16#8860).
+-define(GL_NV_timeline_semaphore, 1).
+-define(GL_TIMELINE_SEMAPHORE_VALUE_NV, 16#9595).
+-define(GL_SEMAPHORE_TYPE_NV, 16#95B3).
+-define(GL_SEMAPHORE_TYPE_BINARY_NV, 16#95B4).
+-define(GL_SEMAPHORE_TYPE_TIMELINE_NV, 16#95B5).
+-define(GL_MAX_TIMELINE_SEMAPHORE_VALUE_DIFFERENCE_NV, 16#95B6).
 -define(GL_NV_transform_feedback, 1).
 -define(GL_BACK_PRIMARY_COLOR_NV, 16#8C77).
 -define(GL_BACK_SECONDARY_COLOR_NV, 16#8C78).

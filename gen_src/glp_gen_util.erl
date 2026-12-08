@@ -19,7 +19,7 @@
 %%
 %% Some utilities
 
--module(gen_util).
+-module(glp_gen_util).
 -compile(export_all).
 
 lowercase([F|R]) when F >= $A, F =< $Z ->   [F+($a-$A)|R];
@@ -216,7 +216,7 @@ halt(Reason) ->
 	_ ->
 	    %% Probably still processing I/O requests.
 	    receive after 20 -> ok end,
-	    gen_util:halt(Reason)
+	    glp_gen_util:halt(Reason)
     end.
 
 erl_copyright() ->

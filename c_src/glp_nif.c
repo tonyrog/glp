@@ -151,14 +151,27 @@
     GF(GLuint, glGenLists, (GLsizei))					\
     GF(GLenum, glGetError, (void))					\
     GF(const GLubyte*, glGetString, (GLenum))				\
-    GF(void, glReadPixels, (GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*))
+    GF(void, glReadPixels, (GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,void*)) \
+    GF(void, glGenFramebuffers, (GLsizei,GLuint*))			\
+    GF(void, glBindFramebuffer, (GLenum,GLuint))			\
+    GF(void, glDeleteFramebuffers, (GLsizei,const GLuint*))		\
+    GF(GLenum, glCheckFramebufferStatus, (GLenum))			\
+    GF(void, glFramebufferRenderbuffer, (GLenum,GLenum,GLenum,GLuint))	\
+    GF(void, glFramebufferTexture2D, (GLenum,GLenum,GLenum,GLuint,GLint)) \
+    GF(void, glGenRenderbuffers, (GLsizei,GLuint*))			\
+    GF(void, glBindRenderbuffer, (GLenum,GLuint))			\
+    GF(void, glDeleteRenderbuffers, (GLsizei,const GLuint*))		\
+    GF(void, glRenderbufferStorage, (GLenum,GLenum,GLsizei,GLsizei))
+
+/* the rest of the GL API, generated: make -C gen_src gl */
+#include "glp_gl_funcs.h"
 
 #define XF(r,n,a) static r (*xf_##n) a = NULL;
 X11_FUNCS
 GLX_FUNCS
 #undef XF
 #define GF(r,n,a) static r (APIENTRY *fp_##n) a = NULL;
-GL_FUNCS
+GL_FUNCS GL_FUNCS_GEN
 #undef GF
 static void* fp_none = (void*) &fp_none;   /* "always loaded" */
 
@@ -176,7 +189,7 @@ static fentry_t glx_tab[] = {
 };
 static fentry_t gl_tab[] = {
 #define GF(r,n,a) { #n, (void**) &fp_##n },
-    GL_FUNCS
+    GL_FUNCS GL_FUNCS_GEN
 #undef GF
     { NULL, NULL }
 };
@@ -255,6 +268,7 @@ typedef struct ctx {
     Display*   dpy;
     Window     win;
     int        own_window;
+    int        hidden;      /* own window never mapped (offscreen use) */
     Colormap   cmap;
     GLXContext glx;
     Atom       wm_delete;
@@ -298,7 +312,7 @@ static ErlNifResourceType* data_rt;
     A(ok) A(error) A(undefined) A(true) A(false) A(null) A(badarg) \
     A(notsup) A(no_context) A(not_owner) A(closed) A(glp_reply) \
     A(glp_error) A(glp_event) A(resize) A(close) A(key) A(button) \
-    A(expose) A(window) A(width) A(height) A(title) A(debug) A(tag) \
+    A(expose) A(visible) A(window) A(width) A(height) A(title) A(debug) A(tag) \
     A(swap_interval) A(display) A(float) A(double) A(byte) A(ubyte) \
     A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed)
 
@@ -333,7 +347,11 @@ static opinfo_t ops[OP_COUNT] = {
 #undef OP
 };
 
-#define OP_HASH_SIZE 512
+/* open addressing, kept at most half full: a power of two >= 2*OP_COUNT */
+#define OP_HASH_SIZE \
+    ((OP_COUNT) <= 256 ? 512 : (OP_COUNT) <= 512 ? 1024 :		\
+     (OP_COUNT) <= 1024 ? 2048 : (OP_COUNT) <= 2048 ? 4096 : 8192)
+_Static_assert(2*OP_COUNT <= OP_HASH_SIZE, "op hash too small");
 static int op_hash[OP_HASH_SIZE];    /* atom -> op, -1 = empty */
 
 static void op_hash_init(void)
@@ -408,6 +426,11 @@ static void xerr_register(Display* d, int add)
 #define AFV(k)  ((const GLfloat*) &a[a[k].v.off])
 #define AUV(k)  ((const GLuint*) &a[a[k].v.off])
 #define ALEN(k) ((GLsizei) a[k].v.len)
+#define ADV(k)  ((const GLdouble*) &a[a[k].v.off])
+#define AIV(k)  ((const GLint*) &a[a[k].v.off])
+#define AQV(k)  ((const void*) &a[a[k].v.off])
+#define ASTR(k) ((const GLchar*) &a[a[k].v.off])
+#define ASV(k)  arg_strs(a, (k))
 #define AP(k)   (a[a[k].v.off].p)
 #define APSZ(k) (a[a[k].v.off+1].u)
 #define APRES(k) ((data_t*) a[a[k].v.off+2].p)
@@ -437,6 +460,76 @@ static ERL_NIF_TERM make_cstr(ErlNifEnv* E, const char* s)
     return bin;
 }
 
+/* 'S' argument: n byte offsets, then the NUL terminated strings;
+   returns an allocated pointer array, enif_free it after the call */
+static const GLchar** arg_strs(slot_t* a, int k)
+{
+    size_t n = a[k].v.len, i;
+    slot_t* base = &a[a[k].v.off];
+    const char* chars = (const char*) &base[n];
+    const GLchar** v = enif_alloc((n ? n : 1) * sizeof(GLchar*));
+    for (i = 0; i < n; i++) v[i] = chars + base[i].u;
+    return v;
+}
+
+/* zeroed scratch memory for output arguments */
+static void* glp_tmp(size_t size)
+{
+    void* p = enif_alloc(size ? size : 1);
+    memset(p, 0, size ? size : 1);
+    return p;
+}
+
+/* replies: element i of an output array of kind
+   i GLint, u GLuint/GLenum, f GLfloat, d GLdouble, q GLint64,
+   Q GLuint64, b GLboolean */
+static ERL_NIF_TERM mk_num(ErlNifEnv* E, const void* p, size_t i, char kind)
+{
+    switch (kind) {
+    case 'i': return enif_make_int(E, ((const GLint*) p)[i]);
+    case 'u': return enif_make_uint(E, ((const GLuint*) p)[i]);
+    case 'f': return enif_make_double(E, ((const GLfloat*) p)[i]);
+    case 'd': return enif_make_double(E, ((const GLdouble*) p)[i]);
+    case 'q': return enif_make_int64(E, ((const int64_t*) p)[i]);
+    case 'Q': return enif_make_uint64(E, ((const uint64_t*) p)[i]);
+    case 'b': return ((const GLboolean*) p)[i] ? ATOM(true) : ATOM(false);
+    default:  return ATOM(undefined);
+    }
+}
+
+static ERL_NIF_TERM mk_nums(ErlNifEnv* E, const void* p, size_t n, char kind,
+			    int as_tuple)
+{
+    size_t i;
+    if (as_tuple) {
+	ERL_NIF_TERM buf[16] = {0};
+	ERL_NIF_TERM* el = (n <= 16) ? buf : enif_alloc(n*sizeof(ERL_NIF_TERM));
+	ERL_NIF_TERM t;
+	for (i = 0; i < n; i++) el[i] = mk_num(E, p, i, kind);
+	t = enif_make_tuple_from_array(E, el, (unsigned) n);
+	if (el != buf) enif_free(el);
+	return t;
+    }
+    else {
+	ERL_NIF_TERM list = enif_make_list(E, 0);
+	for (i = n; i > 0; i--)
+	    list = enif_make_list_cell(E, mk_num(E, p, i-1, kind), list);
+	return list;
+    }
+}
+
+static ERL_NIF_TERM mk_strn(ErlNifEnv* E, const GLchar* str, GLsizei len)
+{
+    ERL_NIF_TERM bin;
+    if (str == NULL || len < 0) len = 0;
+    memcpy(enif_make_new_binary(E, (size_t) len, &bin), str, (size_t) len);
+    return bin;
+}
+
+#include "glp_pname.h"
+/* generated: one getter call per pname op (gen_src/glp_gen_gl.erl) */
+#include "glp_pget_gl.h"
+
 static ERL_NIF_TERM gen_names(ErlNifEnv* E,
 			      void (APIENTRY *gen)(GLsizei, GLuint*), int n)
 {
@@ -452,8 +545,26 @@ static ERL_NIF_TERM gen_names(ErlNifEnv* E,
     return list;
 }
 
+/* GL rows come bottom first; top_first turns them (image file order) */
+static ERL_NIF_TERM read_pixels_(ErlNifEnv* E, GLint x, GLint y,
+				 GLsizei w, GLsizei h, GLenum fmt, GLenum type,
+				 int top_first);
+
 static ERL_NIF_TERM read_pixels(ErlNifEnv* E, GLint x, GLint y,
 				GLsizei w, GLsizei h, GLenum fmt, GLenum type)
+{
+    return read_pixels_(E, x, y, w, h, fmt, type, 0);
+}
+
+static ERL_NIF_TERM read_image(ErlNifEnv* E, GLint x, GLint y,
+			       GLsizei w, GLsizei h, GLenum fmt, GLenum type)
+{
+    return read_pixels_(E, x, y, w, h, fmt, type, 1);
+}
+
+static ERL_NIF_TERM read_pixels_(ErlNifEnv* E, GLint x, GLint y,
+				 GLsizei w, GLsizei h, GLenum fmt, GLenum type,
+				 int top_first)
 {
     int comps, bs;
     size_t sz;
@@ -475,6 +586,18 @@ static ERL_NIF_TERM read_pixels(ErlNifEnv* E, GLint x, GLint y,
     if (sz) {
 	fp_glPixelStorei(GL_PACK_ALIGNMENT, 1);
 	fp_glReadPixels(x, y, w, h, fmt, type, p);
+	if (top_first && h > 1) {
+	    size_t row = sz / h;
+	    unsigned char* tmp = enif_alloc(row);
+	    unsigned char* a = p;
+	    unsigned char* b = a + (size_t)(h - 1) * row;
+	    for (; a < b; a += row, b -= row) {
+		memcpy(tmp, a, row);
+		memcpy(a, b, row);
+		memcpy(b, tmp, row);
+	    }
+	    enif_free(tmp);
+	}
     }
     return bin;
 }
@@ -717,10 +840,12 @@ static int ctx_init_x(ctx_t* c)
 	xf_XStoreName(c->dpy, c->win, c->title[0] ? c->title : "glp");
 	c->wm_delete = xf_XInternAtom(c->dpy, "WM_DELETE_WINDOW", False);
 	xf_XSetWMProtocols(c->dpy, c->win, &c->wm_delete, 1);
-	xf_XMapWindow(c->dpy, c->win);
-	do {
-	    xf_XNextEvent(c->dpy, &ev);
-	} while (!(ev.type == MapNotify && ev.xmap.window == c->win));
+	if (!c->hidden) {
+	    xf_XMapWindow(c->dpy, c->win);
+	    do {
+		xf_XNextEvent(c->dpy, &ev);
+	    } while (!(ev.type == MapNotify && ev.xmap.window == c->win));
+	}
     }
 
     c->glx = xf_glXCreateNewContext(c->dpy, cfg, GLX_RGBA_TYPE, NULL, True);
@@ -1112,6 +1237,87 @@ static int get_ptr(ErlNifEnv* env, stream_t* s, ERL_NIF_TERM t,
     return 0;
 }
 
+/* numeric array arguments (F float, D double, I int32, L uint32,
+   Q int64): a list, a tuple, a list of tuples (flattened, as for
+   glUniform3fv) or a binary of packed native values */
+static size_t arr_elem_size(char kind)
+{
+    return (kind == 'F' || kind == 'I' || kind == 'L') ? 4 : 8;
+}
+
+static int arr_put(ErlNifEnv* env, char kind, ERL_NIF_TERM t, void* out,
+		   size_t i)
+{
+    switch (kind) {
+    case 'F': {
+	double d;
+	if (!get_num(env, t, &d)) return 0;
+	((GLfloat*) out)[i] = (GLfloat) d;
+	return 1;
+    }
+    case 'D': {
+	double d;
+	if (!get_num(env, t, &d)) return 0;
+	((GLdouble*) out)[i] = d;
+	return 1;
+    }
+    case 'I': {
+	ErlNifSInt64 v;
+	if (!enif_get_int64(env, t, &v)) return 0;
+	((GLint*) out)[i] = (GLint) v;
+	return 1;
+    }
+    case 'L': {
+	uint64_t v;
+	if (!dec_uint(env, t, &v)) return 0;
+	((GLuint*) out)[i] = (GLuint) v;
+	return 1;
+    }
+    case 'Q': {
+	ErlNifSInt64 v;
+	ErlNifUInt64 uv;
+	if (enif_get_int64(env, t, &v)) ((int64_t*) out)[i] = v;
+	else if (enif_get_uint64(env, t, &uv)) ((uint64_t*) out)[i] = uv;
+	else return 0;
+	return 1;
+    }
+    default:
+	return 0;
+    }
+}
+
+/* one item: a number or a tuple of numbers; out == NULL only counts */
+static int arr_item(ErlNifEnv* env, char kind, ERL_NIF_TERM t, void* out,
+		    size_t* n)
+{
+    const ERL_NIF_TERM* el;
+    int ar, j;
+    if (enif_get_tuple(env, t, &ar, &el)) {
+	for (j = 0; j < ar; j++) {
+	    if (out && !arr_put(env, kind, el[j], out, *n)) return 0;
+	    (*n)++;
+	}
+	return 1;
+    }
+    if (out && !arr_put(env, kind, t, out, *n)) return 0;
+    (*n)++;
+    return 1;
+}
+
+static int arr_walk(ErlNifEnv* env, char kind, ERL_NIF_TERM t, void* out,
+		    size_t* n)
+{
+    ERL_NIF_TERM h;
+    *n = 0;
+    if (enif_is_tuple(env, t))
+	return arr_item(env, kind, t, out, n);
+    if (!enif_is_list(env, t))
+	return 0;
+    while (enif_get_list_cell(env, t, &h, &t))
+	if (!arr_item(env, kind, h, out, n)) return 0;
+    return 1;
+}
+
 /* append one command; returns 0, -2 (notsup) or failing arg index (1..) */
 static int emit(ErlNifEnv* env, stream_t* s, int op, const ERL_NIF_TERM* argv)
 {
@@ -1160,19 +1366,71 @@ static int emit(ErlNifEnv* env, stream_t* s, int op, const ERL_NIF_TERM* argv)
 	    ARG(i).v.len = k;
 	    break;
 	}
+	case 'F':
+	case 'D':
+	case 'I':
+	case 'Q':
 	case 'L': {
-	    unsigned len, k = 0;
+	    char kind = oi->sig[i];
+	    size_t es = arr_elem_size(kind);
+	    size_t cnt, m;
 	    size_t pay;
-	    ERL_NIF_TERM h, l = t;
-	    if (!enif_get_list_length(env, t, &len)) goto bad;
-	    pay = stream_payload(s, (len + 1) / 2);
-	    while (enif_get_list_cell(env, l, &h, &l)) {
-		unsigned v;
-		if (!enif_get_uint(env, h, &v)) goto bad;
-		((GLuint*) &s->buf[pay])[k++] = v;
+	    ErlNifBinary bin;
+	    if (enif_is_binary(env, t)) {
+		if (!enif_inspect_binary(env, t, &bin) || (bin.size % es))
+		    goto bad;
+		cnt = bin.size / es;
+		pay = stream_payload(s, (bin.size + 7) / 8);
+		memcpy(&s->buf[pay], bin.data, bin.size);
+	    }
+	    else {
+		if (!arr_walk(env, kind, t, NULL, &cnt)) goto bad;
+		pay = stream_payload(s, (cnt * es + 7) / 8);
+		if (!arr_walk(env, kind, t, &s->buf[pay], &m)) goto bad;
 	    }
 	    ARG(i).v.off = (uint32_t)(pay - (start + 1));
-	    ARG(i).v.len = len;
+	    ARG(i).v.len = (uint32_t) cnt;
+	    break;
+	}
+	case 's': {          /* string: iodata, passed NUL terminated */
+	    ErlNifBinary bin;
+	    size_t pay;
+	    char* p;
+	    if (!enif_inspect_iolist_as_binary(env, t, &bin)) goto bad;
+	    pay = stream_payload(s, (bin.size + 1 + 7) / 8);
+	    p = (char*) &s->buf[pay];
+	    memcpy(p, bin.data, bin.size);
+	    p[bin.size] = '\0';
+	    ARG(i).v.off = (uint32_t)(pay - (start + 1));
+	    ARG(i).v.len = (uint32_t) bin.size;
+	    break;
+	}
+	case 'S': {          /* list of strings (glShaderSource) */
+	    unsigned n, j = 0;
+	    size_t total = 0, pay, off = 0;
+	    ErlNifBinary* bins;
+	    ERL_NIF_TERM h, l = t;
+	    char* chars;
+	    if (!enif_get_list_length(env, t, &n)) goto bad;
+	    bins = enif_alloc((n ? n : 1) * sizeof(ErlNifBinary));
+	    while (enif_get_list_cell(env, l, &h, &l)) {
+		if (!enif_inspect_iolist_as_binary(env, h, &bins[j])) {
+		    enif_free(bins);
+		    goto bad;
+		}
+		total += bins[j++].size + 1;
+	    }
+	    pay = stream_payload(s, n + (total + 7) / 8);
+	    chars = (char*) &s->buf[pay + n];
+	    for (j = 0; j < n; j++) {
+		s->buf[pay + j].u = off;
+		memcpy(chars + off, bins[j].data, bins[j].size);
+		off += bins[j].size;
+		chars[off++] = '\0';
+	    }
+	    enif_free(bins);
+	    ARG(i).v.off = (uint32_t)(pay - (start + 1));
+	    ARG(i).v.len = n;
 	    break;
 	}
 	case 'p':
@@ -1550,6 +1808,8 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     map_str(env, m, ATOM(display), c->display_name, sizeof(c->display_name));
     if (enif_get_map_value(env, m, ATOM(debug), &t))
 	c->debug = (t == ATOM(true));
+    if (enif_get_map_value(env, m, ATOM(visible), &t))
+	c->hidden = (t == ATOM(false));
     if (enif_get_map_value(env, m, ATOM(tag), &t))
 	c->tag = enif_make_copy(c->tag_env, t);
 
