@@ -1,0 +1,3 @@
+.*.d
+glp_nif.o
+glp_enc.i

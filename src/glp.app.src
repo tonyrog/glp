@@ -1,0 +1,7 @@
+{application, glp,
+ [{description, "OpenGL command streams for Erlang"},
+  {vsn, git},
+  {modules, ["@@MODULES@@"]},
+  {env, []},
+  {applications, [kernel, stdlib]}
+ ]}.
