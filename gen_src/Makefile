@@ -13,15 +13,13 @@ empty=
 space = $(empty) $(empty)
 MODULES=$(subst $(space),$(comma),$(ERL_MODULES))
 VERSION=$(shell git describe --always --tags)
-APP_SRC=$(APP).app.src
-APP_TARGET=../ebin/$(APP).app
 
 .PRECIOUS: $(YRL_SRC:%.yrl=%.erl) $(XRL_SRC:%.xrl=%.erl)
 
-all: $(APP_TARGET) $(ALL_OBJECTS)
+all: $(ALL_OBJECTS)
 
 clean:
-	rm -f $(ALL_OBJECTS) *.core .*.d $(APP_TARGET)
+	rm -f $(ALL_OBJECTS) *.core .*.d
 
 ../ebin/%.beam: %.erl
 	$(ERLC) $(ERLC_FLAGS) -o ../ebin $<
