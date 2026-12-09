@@ -29,7 +29,7 @@
 -export([with/2, frame/2, frame/3, wait_frames/1]).
 -export([exec/1, exec/2, submit/0]).
 -export([data/1, data/2, data_size/1, data_to_binary/1]).
--export([info/0]).
+-export([info/0, native_window/1]).
 %% low level
 -export([create_context_/1, close_/1, stream_new/1, submit/1, exec_/2,
          frame_fence/3]).
@@ -55,7 +55,8 @@ priv_dir() ->
 %% ---------------------------------------------------------------------
 
 %% Opts:
-%%   window => integer() | binary() | EpxWindow   render into existing window
+%%   window => integer() | binary() | EpxWindow | WxWindow
+%%                                     render into existing window
 %%       (an X window id, or an epx window: x11/xcb -> GLX, wayland -> EGL;
 %%        call resizeSurface(W, H) when it changes size)
 %%   width, height, title                          create own window
@@ -82,7 +83,19 @@ create_context(Opts) when is_map(Opts) ->
 
 %% an epx window: GLX on its X window id (x11, xcb), EGL on its
 %% wl_surface (wayland, same process and connection as epx)
+%% a wx window (wxGTK): GLX on its X window; on wayland EGL on a
+%% subsurface of our own on wx's surface (move it with moveSurface/2)
 window_opts(W) when is_integer(W); is_binary(W) -> #{window => window_id(W)};
+window_opts(WxWin) when element(1, WxWin) =:= wx_ref ->
+    case native_window(WxWin) of
+        {x11, Xid, _W, _H} ->
+            #{window => Xid};
+        {wayland, Dpy, Surf, X, Y, W, H, Scale} ->
+            #{wayland_sub => {Dpy, Surf, X, Y, Scale},
+              width => max(W, 1), height => max(H, 1)};
+        {error, Why} ->
+            error({native_window, Why})
+    end;
 window_opts(EpxWin) ->
     case epx:backend_info(epx:window_info(EpxWin, backend), name) of
         "wayland" ->
@@ -105,6 +118,18 @@ window_id(<<W:32/native>>) -> W;
 window_id(EpxWindow) -> window_id(epx:window_info(EpxWindow, window)).
 
 create_context_(_Opts) -> ?nif_stub.
+
+%% the native window of a wx window (wxGTK) or of a GtkWidget pointer:
+%%   {x11, Xid, W, H}
+%% | {wayland, Display, ParentSurface, X, Y, W, H, Scale}
+%%     X, Y: the widget in the toplevel surface's coordinates
+%% | {error, Reason}
+native_window(WxWin) when element(1, WxWin) =:= wx_ref ->
+    native_window_(wxWindow:getHandle(WxWin));
+native_window(Widget) when is_integer(Widget) ->
+    native_window_(Widget).
+
+native_window_(_Widget) -> ?nif_stub.
 
 %% Stop the GL thread (and destroy an own window). Also done by GC.
 %% Never blocks: the GL thread finishes on its own.

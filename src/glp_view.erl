@@ -40,6 +40,7 @@
 -export([needles/2]).
 %% for embedding (e.g. offscreen in an epxw window), see glp_epxw
 -export([load/2, setup/2, scene/1, input/2, tick/2, free/1, outline_rows/1]).
+-export([tree/1, selected/1, status/2]).
 
 -include("../include/gl.hrl").
 
@@ -136,6 +137,10 @@ initial(Opts) ->
 %%       W x H image, into a SW x SH viewport
 %%   V1 = glp_view:input(Event, V),           % internal events, see event/2
 %%   V2 = glp_view:tick(V1, Seconds),         % animation and spin
+%%   glp_view:input({select, NodeId | none}, V)   select a node
+%%   glp_view:tree(V)      [{NodeId, ParentId | none, Label}] the node tree
+%%   glp_view:selected(V)  NodeId | none
+%%   glp_view:status(V, Fps)   one line: file, sizes, fps, selection
 %% ---------------------------------------------------------------------
 
 load(File, Opts) ->
@@ -150,6 +155,14 @@ input(Ev, V) ->
     end.
 
 tick(V, Dt) -> advance(V, Dt).
+
+tree(V) ->
+    [{Id, case P of '$up' -> none; _ -> P end, unicode:characters_to_list(node_label(V, Id))}
+     || #{id := Id, parent := P} <- maps:get(nodes, scene_of(V)), Id =/= '$up'].
+
+selected(V) -> maps:get(sel, V, none).
+
+status(V, Fps) -> title(V#{fps => {0, 0, Fps}}).
 
 %% ---------------------------------------------------------------------
 %% window: epx makes the window and delivers the input events, glp only
@@ -449,6 +462,7 @@ event({resize, W, H}, S) ->
     setup(W, H), S#{w => W, h => H};
 event({key, K}, S = #{edit := E}) when E =/= none -> edit_key(K, S);
 event({key, K}, S) -> key(K, S);
+event({select, Id}, S) -> select(S, Id);
 event({rig, Cmd}, S = #{rig := _}) -> rig_cmd(Cmd, S);
 event({press, wheel_up, _, _}, S = #{zoom := Z}) -> S#{zoom => max(0.05, Z * 0.9)};
 event({press, wheel_down, _, _}, S = #{zoom := Z}) -> S#{zoom => min(20.0, Z / 0.9)};

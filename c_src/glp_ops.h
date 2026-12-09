@@ -127,6 +127,8 @@ OP(deleteLists,     "ui",   glDeleteLists, fp_glDeleteLists(AU(0),AI(1)))
 OP(swapBuffers,     "",     none,          ctx_swap(c))
 /* the window changed size (wayland: resizes the wl_egl_window, X: no-op) */
 OP(resizeSurface,   "ii",   none,          ctx_resize(c, (int)a[0].i, (int)a[1].i))
+/* the window moved in its toplevel (wayland subsurface: wx, else no-op) */
+OP(moveSurface,     "ii",   none,          ctx_move(c, (int)a[0].i, (int)a[1].i))
 
 /* synchronous (reply) */
 OP(getError,    "R",       glGetError,  REPLY(0, enif_make_uint(E, fp_glGetError())))

@@ -36,6 +36,7 @@
 
 #include "erl_nif.h"
 #include "glp_fast.h"
+#include "glp_native.h"
 
 #ifndef APIENTRY
 #define APIENTRY
@@ -324,6 +325,9 @@ typedef struct ctx {
     void*      wl_display;  /* wayland: epx's wl_display and wl_surface */
     void*      wl_surface;
     void*      wl_ewin;     /* wl_egl_window on wl_surface */
+    void*      wl_parent;   /* wayland_sub: another toolkit's surface, */
+    glp_wlsub_t* wl_sub;    /* ... and our subsurface on it */
+    int        sub_x, sub_y, scale;
     EGLDisplay edpy;
     EGLContext ectx;
     EGLSurface esurf;       /* pbuffer, when not surfaceless */
@@ -372,7 +376,7 @@ static ErlNifResourceType* data_rt;
     A(glp_error) A(glp_event) A(resize) A(close) A(key) A(button) \
     A(expose) A(visible) A(window) A(width) A(height) A(title) A(debug) A(tag) \
     A(swap_interval) A(display) A(float) A(double) A(byte) A(ubyte) \
-    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed) A(platform) A(egl) A(glx) A(auto) A(wayland)
+    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed) A(platform) A(egl) A(glx) A(auto) A(wayland) A(wayland_sub)
 
 #define A(x) static ERL_NIF_TERM atm_##x;
 ATOMS
@@ -704,7 +708,16 @@ static void ctx_resize(ctx_t* c, int w, int h)
     if (w <= 0 || h <= 0) return;
     c->width = w;
     c->height = h;
-    if (c->wl_ewin) xf_wl_egl_window_resize(c->wl_ewin, w, h, 0, 0);
+    if (c->wl_ewin)
+        xf_wl_egl_window_resize(c->wl_ewin, w * c->scale, h * c->scale, 0, 0);
+}
+
+/* the window moved inside its toplevel (wayland subsurface, else no-op) */
+static void ctx_move(ctx_t* c, int x, int y)
+{
+    c->sub_x = x;
+    c->sub_y = y;
+    if (c->wl_sub) glp_wlsub_move(c->wl_sub, x, y);
 }
 
 static ERL_NIF_TERM ctx_stats(ErlNifEnv* E, ctx_t* c)
@@ -1024,7 +1037,17 @@ static int ctx_init_wayland(ctx_t* c)
 	if (a == 0 && (best < 0 || st > 0)) { best = i; if (st > 0) break; }
     }
     cfg = cfgs[best < 0 ? 0 : best];
-    c->wl_ewin = xf_wl_egl_window_create(c->wl_surface, c->width, c->height);
+    if (c->wl_parent) {
+        /* another toolkit's window (wx): a subsurface of our own on it */
+        c->wl_sub = glp_wlsub_create(c->wl_display, c->wl_parent,
+                                     c->sub_x, c->sub_y, c->scale,
+                                     err, sizeof(err));
+        if (!c->wl_sub)
+            return ctx_fail(c, err);
+        c->wl_surface = glp_wlsub_surface(c->wl_sub);
+    }
+    c->wl_ewin = xf_wl_egl_window_create(c->wl_surface, c->width * c->scale,
+                                         c->height * c->scale);
     if (!c->wl_ewin)
 	return ctx_fail(c, "wl_egl_window_create failed");
     c->esurf = xf_eglCreateWindowSurface(c->edpy, cfg,
@@ -1103,6 +1126,8 @@ static void ctx_cleanup_egl(ctx_t* c)
     c->esurf = EGL_NO_SURFACE;
     c->ectx = EGL_NO_CONTEXT;
     c->wl_ewin = NULL;
+    if (c->wl_sub) glp_wlsub_destroy(c->wl_sub);
+    c->wl_sub = NULL;
 }
 
 static void ctx_cleanup_x(ctx_t* c)
@@ -2031,6 +2056,7 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     c->width = 640;
     c->height = 480;
     c->swap_interval = -1;
+    c->scale = 1;
     c->tag_env = enif_alloc_env();
     c->tag = ATOM(glp);
     enif_self(env, &c->owner);
@@ -2061,6 +2087,23 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
 	    && d && sf) {
 	    c->wl_display = (void*) (uintptr_t) d;
 	    c->wl_surface = (void*) (uintptr_t) sf;
+	}
+	else
+	    bad = 1;
+    }
+    /* {Display, ParentSurface, X, Y, Scale}: a subsurface of our own */
+    if (enif_get_map_value(env, m, ATOM(wayland_sub), &t)) {
+	const ERL_NIF_TERM* tv;
+	int ar;
+	ErlNifUInt64 d, sf;
+	if (enif_get_tuple(env, t, &ar, &tv) && ar == 5 &&
+	    enif_get_uint64(env, tv[0], &d) && enif_get_uint64(env, tv[1], &sf)
+	    && d && sf && enif_get_int(env, tv[2], &c->sub_x) &&
+	    enif_get_int(env, tv[3], &c->sub_y) &&
+	    enif_get_int(env, tv[4], &c->scale) && c->scale >= 1) {
+	    c->wl_display = (void*) (uintptr_t) d;
+	    c->wl_parent = (void*) (uintptr_t) sf;
+	    c->wl_surface = c->wl_parent;   /* replaced by our own at init */
 	}
 	else
 	    bad = 1;
@@ -2309,6 +2352,37 @@ static ERL_NIF_TERM nif_bench_dbl(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
     return ATOM(ok);
 }
 
+/* native_window_(GtkWidgetPointer) ->
+     {x11, Xid, W, H} | {wayland, Display, Surface, X, Y, W, H, Scale}
+   | {error, Reason} */
+static ERL_NIF_TERM nif_native_window(ErlNifEnv* env, int argc,
+                                      const ERL_NIF_TERM argv[])
+{
+    ErlNifUInt64 w;
+    glp_native_t n;
+    char err[128];
+    (void) argc;
+    if (!enif_get_uint64(env, argv[0], &w)) return enif_make_badarg(env);
+    if (glp_native_gtk((void*) (uintptr_t) w, &n, err, sizeof(err)) < 0)
+        return enif_make_tuple2(env, ATOM(error), make_cstr(env, err));
+    if (n.kind == GLP_NATIVE_X11)
+        return enif_make_tuple4(env, ATOM(x11), enif_make_uint64(env, n.xid),
+                                enif_make_int(env, n.width),
+                                enif_make_int(env, n.height));
+    {
+        ERL_NIF_TERM t[8];
+        t[0] = ATOM(wayland);
+        t[1] = enif_make_uint64(env, (uintptr_t) n.wl_display);
+        t[2] = enif_make_uint64(env, (uintptr_t) n.wl_surface);
+        t[3] = enif_make_int(env, n.x);
+        t[4] = enif_make_int(env, n.y);
+        t[5] = enif_make_int(env, n.width);
+        t[6] = enif_make_int(env, n.height);
+        t[7] = enif_make_int(env, n.scale);
+        return enif_make_tuple_from_array(env, t, 8);
+    }
+}
+
 static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
 {
     ERL_NIF_TERM missing = enif_make_list(env, 0);
@@ -2457,6 +2531,7 @@ static ErlNifFunc nif_funcs[] = {
     { "data_size",      1, nif_data_size, 0 },
     { "data_to_binary", 1, nif_data_to_binary, 0 },
     { "info",           0, nif_info, 0 },
+    { "native_window_", 1, nif_native_window, 0 },
     { "bench_nop",      4, nif_bench_nop, 0 },
     { "bench_stream",   4, nif_bench_stream, 0 },
     { "bench_res",      4, nif_bench_res, 0 },

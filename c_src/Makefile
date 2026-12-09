@@ -13,11 +13,11 @@ CFLAGS+=-std=gnu99 -Wall -Wextra -Wno-unused-parameter -O2 -fPIC
 LDFLAGS+=-shared
 LIBS = -ldl -lpthread
 
-OBJS = glp_nif.o
+OBJS = glp_nif.o glp_native.o
 
 all: ../priv/glp_nif.so
 
-glp_nif.o: glp_ops.h glp_ops_gl.h glp_gl_funcs.h glp_pname.h glp_pget_gl.h glp_enc.i glp_fast.h
+glp_nif.o: glp_native.h glp_ops.h glp_ops_gl.h glp_gl_funcs.h glp_pname.h glp_pget_gl.h glp_enc.i glp_fast.h
 
 ../priv/glp_nif.so: $(OBJS)
 	$(CC) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
