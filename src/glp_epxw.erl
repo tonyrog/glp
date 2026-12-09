@@ -22,7 +22,7 @@
 -define(TICK, 33).
 
 start() ->
-    Dir = filename:join(os:getenv("HOME"), "3DS"),
+    Dir = filename:join([filename:dirname(code:which(?MODULE)), "..", "examples"]),
     start([filename:join(Dir, F) ||
               F <- ["clock-gauge.3ds", "oil-temp-gauge.3ds", "Fish.3ds",
                     "ammeter-gauge.3ds", "teapot.3ds", "water-gauge.3ds"]]).

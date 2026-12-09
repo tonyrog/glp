@@ -2,7 +2,7 @@
 %%% directly usable with glp:multMatrixf/1 and glp:loadMatrixf/1.
 -module(glp_mat).
 -export([identity/0, translate/3, scale/3, rotate/4, mul/1, mul/2,
-         transform/2]).
+         transform/2, inverse_affine/1]).
 
 identity() ->
     {1.0,0.0,0.0,0.0, 0.0,1.0,0.0,0.0, 0.0,0.0,1.0,0.0, 0.0,0.0,0.0,1.0}.
@@ -55,3 +55,6 @@ transform({M11,M21,M31,_, M12,M22,M32,_, M13,M23,M33,_, M14,M24,M34,_},
     {M11*X + M12*Y + M13*Z + M14,
      M21*X + M22*Y + M23*Z + M24,
      M31*X + M32*Y + M33*Z + M34}.
+
+%% inverse of an affine matrix (3x3 + translation), column major
+inverse_affine(M) -> glp_3ds:inverse_affine(M).

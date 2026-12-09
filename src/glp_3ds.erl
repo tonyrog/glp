@@ -22,9 +22,9 @@
 %%% Node  = #{id, name, parent, instance, pivot, pos, rot, scl}
 %%%         tracks: [{Frame, Value}], rot values accumulated quaternions
 -module(glp_3ds).
--export([load/1, parse/1, summary/1]).
+-export([load/1, parse/1, summary/1, scene/1, to_scene/1]).
 -export([node_matrices/2, mesh_matrix/3]).
--export([quat_axis_angle/2, quat_to_matrix/1]).
+-export([quat_axis_angle/2, quat_to_matrix/1, inverse_affine/1]).
 
 -define(MAIN,       16#4D4D).
 -define(EDIT,       16#3D3D).
@@ -431,6 +431,90 @@ inverse_affine({A, B, C, _, D, E, F, _, G, H, I, _, TX, TY, TZ, _}) ->
             NZ = -(I31 * TX + I32 * TY + I33 * TZ),
             {I11, I21, I31, 0.0, I12, I22, I32, 0.0, I13, I23, I33, 0.0, NX, NY, NZ, 1.0}
     end.
+
+%% ---------------------------------------------------------------------
+%% the internal format (glp_scene)
+%% ---------------------------------------------------------------------
+
+scene(File) ->
+    case load(File) of
+        {ok, M3} -> {ok, to_scene(M3)};
+        Error -> Error
+    end.
+
+to_scene(M3 = #{meshes := Meshes, materials := Mats3, order := Order}) ->
+    M3a = with_nodes(M3),
+    Mats = maps:map(fun(_, M) -> material(M) end, Mats3),
+    #{meshes => maps:map(fun(_, Mesh) -> scene_mesh(Mesh, Mats) end, Meshes),
+      materials => Mats,
+      nodes => [scene_node(N, Meshes) || N <- maps:get(nodes, M3a)],
+      frames => maps:get(frames, M3a),
+      objects => [{N, tuple_size(maps:get(verts, maps:get(N, Meshes))),
+                   length(maps:get(faces, maps:get(N, Meshes)))} || N <- Order],
+      warnings => maps:get(warnings, M3a, []),
+      format => '3ds'}.
+
+material(M = #{name := Name}) ->
+    T = case maps:get(texture, M, undefined) of
+            B when is_binary(B), B =/= <<>> -> {file, B};
+            _ -> none
+        end,
+    M1 = maps:with([ambient, diffuse, specular, shininess, transparency, two_sided], M),
+    glp_scene:material(M1#{name => Name, texture => T}).
+
+%% one unindexed primitive per material group; faces without a material
+%% get the default one
+scene_mesh(#{name := Name, verts := V, faces := Faces, smooth := Smooth,
+             face_mats := FM} = Mesh, Mats) ->
+    NF = length(Faces),
+    Assigned = lists:foldl(fun({_, Ix}, Set) ->
+                                   lists:foldl(fun(I, S) -> S#{I => true} end, Set, Ix)
+                           end, #{}, FM),
+    Rest = [I || I <- lists:seq(0, NF - 1), not maps:is_key(I, Assigned)],
+    Groups = [{case maps:is_key(MN, Mats) of true -> MN; false -> default end, Ix}
+              || {MN, Ix} <- FM] ++ [{default, Rest} || Rest =/= []],
+    %% 3ds v grows upwards, image rows are stored top first
+    UV = case maps:get(uv, Mesh, undefined) of
+             undefined -> undefined;
+             T -> list_to_tuple([{U, 1.0 - W} || {U, W} <- tuple_to_list(T)])
+         end,
+    Prims = glp_scene:soup(V, Faces, Smooth, UV, Groups),
+    #{name => Name, prims => Prims,
+      bbox => glp_scene:positions_bbox(
+                << <<X:32/float-native, Y:32/float-native, Z:32/float-native>>
+                   || {X, Y, Z} <- tuple_to_list(V) >>)}.
+
+%% the mesh vertices are stored in world space: the node's post matrix
+%% takes them back to the mesh's own space, around the pivot
+scene_node(N = #{id := Id, name := Name, parent := P}, Meshes) ->
+    Mesh = case maps:get(instance, N, undefined) of
+               I when is_binary(I), I =/= <<>>, not is_map_key(Name, Meshes) -> I;
+               _ -> Name
+           end,
+    case maps:find(Mesh, Meshes) of
+        {ok, #{matrix := MeshM}} ->
+            {PX, PY, PZ} = maps:get(pivot, N, {0.0, 0.0, 0.0}),
+            #{id => Id, name => Name, parent => P, mesh => Mesh,
+              local => node_local(N),
+              post => glp_mat:mul(glp_mat:translate(-PX, -PY, -PZ),
+                                  inverse_affine(MeshM))};
+        error ->
+            #{id => Id, name => Name, parent => P, mesh => none,
+              local => node_local(N)}
+    end.
+
+node_local(#{fixed := M}) -> M;
+node_local(N) -> fun(Frame) -> local(N, Frame) end.
+
+%% files without a keyframer: one root node per mesh at its mesh matrix
+with_nodes(M3 = #{nodes := [], order := Order, meshes := Meshes}) ->
+    Nodes = [#{id => I, name => Name, parent => -1, instance => undefined,
+               pivot => {0.0, 0.0, 0.0},
+               pos => [], rot => [], scl => [],
+               fixed => maps:get(matrix, maps:get(Name, Meshes))}
+             || {I, Name} <- lists:zip(lists:seq(0, length(Order) - 1), Order)],
+    M3#{nodes => Nodes};
+with_nodes(M3) -> M3.
 
 %% ---------------------------------------------------------------------
 

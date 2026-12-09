@@ -56,20 +56,45 @@ priv_dir() ->
 
 %% Opts:
 %%   window => integer() | binary() | EpxWindow   render into existing window
+%%       (an X window id, or an epx window: x11/xcb -> GLX, wayland -> EGL;
+%%        call resizeSurface(W, H) when it changes size)
 %%   width, height, title                          create own window
 %%   debug => boolean()          glGetError after each command,
 %%                               {glp_error, Tag, Op, Code} to caller
 %%   tag => term()               tag in {glp_event, Tag, Ev} / glp_error
 %%   swap_interval => integer()  0 = no vsync
 %%   display => string()
+%%   visible => false            no window to show (render into FBOs)
+%%   platform => auto | glx | egl
+%%       auto (default): egl for hidden contexts when libEGL is there,
+%%       needs no window system (no X, no Wayland: EGL surfaceless),
+%%       else glx; glx: X11 (own or epx window, or hidden X window)
 %% Events from an own window ({glp_event, Tag, Event}) go to the caller:
 %%   {resize,W,H} | expose | close | {key,KeySym,Name} | {button,B,X,Y}
 %% and, for every context, destroyed when the GL thread has finished.
 create_context(Opts) when is_map(Opts) ->
-    Opts1 = maps:fold(fun norm_opt/3, #{}, Opts),
-    create_context_(Opts1).
+    Opts1 = maps:fold(fun norm_opt/3, #{}, maps:remove(window, Opts)),
+    Opts2 = case maps:find(window, Opts) of
+                {ok, W} -> maps:merge(window_opts(W), Opts1);
+                error -> Opts1
+            end,
+    create_context_(Opts2).
 
-norm_opt(window, W, Acc) -> Acc#{window => window_id(W)};
+%% an epx window: GLX on its X window id (x11, xcb), EGL on its
+%% wl_surface (wayland, same process and connection as epx)
+window_opts(W) when is_integer(W); is_binary(W) -> #{window => window_id(W)};
+window_opts(EpxWin) ->
+    case epx:backend_info(epx:window_info(EpxWin, backend), name) of
+        "wayland" ->
+            <<Dpy:64/native>> = epx:window_info(EpxWin, display),
+            <<Surf:64/native>> = epx:window_info(EpxWin, window),
+            #{wayland => {Dpy, Surf},
+              width => epx:window_info(EpxWin, width),
+              height => epx:window_info(EpxWin, height)};
+        _ ->
+            #{window => window_id(epx:window_info(EpxWin, window))}
+    end.
+
 norm_opt(title, T, Acc) -> Acc#{title => iolist_to_binary(T)};
 norm_opt(display, D, Acc) -> Acc#{display => iolist_to_binary(D)};
 norm_opt(K, V, Acc) -> Acc#{K => V}.

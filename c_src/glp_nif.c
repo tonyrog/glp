@@ -31,6 +31,8 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <GL/glx.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
 
 #include "erl_nif.h"
 #include "glp_fast.h"
@@ -42,6 +44,8 @@
 #define STREAM_INIT_SLOTS   1024
 #define STREAM_SUBMIT_SLOTS (64*1024)   /* auto submit at 512KB */
 #define MAX_DISPLAYS        64
+
+enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
 
 /* ------------------------------------------------------------------ */
 /* dynamically loaded functions                                        */
@@ -80,6 +84,31 @@
     XF(void, glXSwapBuffers, (Display*,GLXDrawable))			\
     XF(void, glXDestroyContext, (Display*,GLXContext))			\
     XF(void*, glXGetProcAddressARB, (const GLubyte*))
+
+/* libEGL, optional: hidden contexts with no window system at all
+   (EGL_MESA_platform_surfaceless), later Wayland */
+#define EGL_FUNCS							\
+    XF(__eglMustCastToProperFunctionPointerType, eglGetProcAddress, (const char*)) \
+    XF(EGLBoolean, eglInitialize, (EGLDisplay,EGLint*,EGLint*))		\
+    XF(EGLBoolean, eglBindAPI, (EGLenum))				\
+    XF(EGLBoolean, eglChooseConfig, (EGLDisplay,const EGLint*,EGLConfig*,EGLint,EGLint*)) \
+    XF(EGLContext, eglCreateContext, (EGLDisplay,EGLConfig,EGLContext,const EGLint*)) \
+    XF(EGLBoolean, eglDestroyContext, (EGLDisplay,EGLContext))		\
+    XF(EGLSurface, eglCreatePbufferSurface, (EGLDisplay,EGLConfig,const EGLint*)) \
+    XF(EGLBoolean, eglDestroySurface, (EGLDisplay,EGLSurface))		\
+    XF(EGLBoolean, eglMakeCurrent, (EGLDisplay,EGLSurface,EGLSurface,EGLContext)) \
+    XF(EGLBoolean, eglSwapBuffers, (EGLDisplay,EGLSurface))		\
+    XF(EGLint, eglGetError, (void))					\
+    XF(const char*, eglQueryString, (EGLDisplay,EGLint))		\
+    XF(EGLBoolean, eglGetConfigAttrib, (EGLDisplay,EGLConfig,EGLint,EGLint*)) \
+    XF(EGLSurface, eglCreateWindowSurface, (EGLDisplay,EGLConfig,EGLNativeWindowType,const EGLint*)) \
+    XF(EGLBoolean, eglSwapInterval, (EGLDisplay,EGLint))
+
+/* libwayland-egl, optional: EGL on a wl_surface of the same process (epx) */
+#define WLEGL_FUNCS							\
+    XF(void*, wl_egl_window_create, (void*,int,int))			\
+    XF(void, wl_egl_window_destroy, (void*))				\
+    XF(void, wl_egl_window_resize, (void*,int,int,int,int))
 
 #define GL_FUNCS							\
     GF(void, glClearColor, (GLclampf,GLclampf,GLclampf,GLclampf))	\
@@ -169,6 +198,8 @@
 #define XF(r,n,a) static r (*xf_##n) a = NULL;
 X11_FUNCS
 GLX_FUNCS
+EGL_FUNCS
+WLEGL_FUNCS
 #undef XF
 #define GF(r,n,a) static r (APIENTRY *fp_##n) a = NULL;
 GL_FUNCS GL_FUNCS_GEN
@@ -184,6 +215,14 @@ static fentry_t x11_tab[] = {
 };
 static fentry_t glx_tab[] = {
     GLX_FUNCS
+    { NULL, NULL }
+};
+static fentry_t egl_tab[] = {
+    EGL_FUNCS
+    { NULL, NULL }
+};
+static fentry_t wlegl_tab[] = {
+    WLEGL_FUNCS
 #undef XF
     { NULL, NULL }
 };
@@ -196,7 +235,18 @@ static fentry_t gl_tab[] = {
 
 static void* x11_handle = NULL;
 static void* gl_handle  = NULL;
+static int   glx_ok     = 0;      /* GLX entry points found in libGL */
+static void* egl_handle = NULL;
+static void* wlegl_handle = NULL;
 static char  dl_error[256] = "";
+static char  egl_error[256] = "";
+
+/* one EGL display for all EGL contexts, initialised on first use, never
+   terminated (eglTerminate would pull it from under other contexts) */
+static ErlNifMutex* egl_mtx;
+static EGLDisplay egl_dpy = EGL_NO_DISPLAY;
+static int egl_no_config = 0;     /* EGL_KHR_no_config_context */
+static int egl_surfaceless = 0;   /* EGL_KHR_surfaceless_context */
 
 /* ------------------------------------------------------------------ */
 /* data structures                                                     */
@@ -269,6 +319,14 @@ typedef struct ctx {
     Window     win;
     int        own_window;
     int        hidden;      /* own window never mapped (offscreen use) */
+    int        platform;    /* PLATFORM_AUTO | _GLX | _EGL, as asked */
+    int        egl;         /* this context is an EGL one */
+    void*      wl_display;  /* wayland: epx's wl_display and wl_surface */
+    void*      wl_surface;
+    void*      wl_ewin;     /* wl_egl_window on wl_surface */
+    EGLDisplay edpy;
+    EGLContext ectx;
+    EGLSurface esurf;       /* pbuffer, when not surfaceless */
     Colormap   cmap;
     GLXContext glx;
     Atom       wm_delete;
@@ -314,7 +372,7 @@ static ErlNifResourceType* data_rt;
     A(glp_error) A(glp_event) A(resize) A(close) A(key) A(button) \
     A(expose) A(visible) A(window) A(width) A(height) A(title) A(debug) A(tag) \
     A(swap_interval) A(display) A(float) A(double) A(byte) A(ubyte) \
-    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed)
+    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed) A(platform) A(egl) A(glx) A(auto) A(wayland)
 
 #define A(x) static ERL_NIF_TERM atm_##x;
 ATOMS
@@ -628,11 +686,25 @@ static void ctx_release_waiters(ctx_t* c, int all)
 
 static void ctx_swap(ctx_t* c)
 {
-    xf_glXSwapBuffers(c->dpy, c->win);
+    if (c->egl) {               /* hidden surfaceless: nothing to show */
+	if (c->esurf) xf_eglSwapBuffers(c->edpy, c->esurf);
+    }
+    else
+	xf_glXSwapBuffers(c->dpy, c->win);
     enif_mutex_lock(c->mtx);
     c->swaps_done++;
     if (c->waiters) ctx_release_waiters(c, 0);
     enif_mutex_unlock(c->mtx);
+}
+
+/* the window changed size: an X window's GL drawable follows by itself,
+   a wl_egl_window must be told (takes effect at the next swap) */
+static void ctx_resize(ctx_t* c, int w, int h)
+{
+    if (w <= 0 || h <= 0) return;
+    c->width = w;
+    c->height = h;
+    if (c->wl_ewin) xf_wl_egl_window_resize(c->wl_ewin, w, h, 0, 0);
 }
 
 static ERL_NIF_TERM ctx_stats(ErlNifEnv* E, ctx_t* c)
@@ -867,10 +939,177 @@ static int ctx_init_x(ctx_t* c)
     return 0;
 }
 
+static int has_ext(const char* list, const char* ext)
+{
+    size_t n = strlen(ext);
+    const char* p = list;
+    while (p && (p = strstr(p, ext)) != NULL) {
+	if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == '\0'))
+	    return 1;
+	p += n;
+    }
+    return 0;
+}
+
+/* the shared EGL display: the surfaceless platform needs no window
+   system (no X, no Wayland), only a render node */
+static int egl_display(char* err, size_t len)
+{
+    int r = 0;
+    enif_mutex_lock(egl_mtx);
+    if (egl_dpy == EGL_NO_DISPLAY) {
+	const char* cext = xf_eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+	PFNEGLGETPLATFORMDISPLAYEXTPROC gpd = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+	    xf_eglGetProcAddress("eglGetPlatformDisplayEXT");
+	EGLint maj, min;
+	EGLDisplay d;
+	if (!gpd || !cext || !has_ext(cext, "EGL_MESA_platform_surfaceless")) {
+	    snprintf(err, len, "EGL: no surfaceless platform");
+	    r = -1;
+	}
+	else if ((d = gpd(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY,
+			  NULL)) == EGL_NO_DISPLAY ||
+		 !xf_eglInitialize(d, &maj, &min)) {
+	    snprintf(err, len, "eglInitialize failed (0x%x)", xf_eglGetError());
+	    r = -1;
+	}
+	else {
+	    const char* ext = xf_eglQueryString(d, EGL_EXTENSIONS);
+	    egl_no_config = has_ext(ext, "EGL_KHR_no_config_context");
+	    egl_surfaceless = has_ext(ext, "EGL_KHR_surfaceless_context");
+	    egl_dpy = d;
+	}
+    }
+    enif_mutex_unlock(egl_mtx);
+    return r;
+}
+
+/* EGL on epx's wl_surface: the display is epx's connection (wayland
+   objects belong to one connection), Mesa uses a private event queue on
+   it, so epx's backend thread keeps dispatching the default queue */
+static int ctx_init_wayland(ctx_t* c)
+{
+    char err[128];
+    PFNEGLGETPLATFORMDISPLAYEXTPROC gpd = (PFNEGLGETPLATFORMDISPLAYEXTPROC)
+	xf_eglGetProcAddress("eglGetPlatformDisplayEXT");
+    const char* cext = xf_eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS);
+    static const EGLint attrs[] = {
+	EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+	EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+	EGL_DEPTH_SIZE, 24, EGL_NONE };
+    EGLConfig cfgs[64], cfg = NULL;
+    EGLint maj, min, n = 0, i, best = -1;
+
+    if (!wlegl_handle)
+	return ctx_fail(c, "libwayland-egl not loaded");
+    if (!gpd || !cext || !has_ext(cext, "EGL_EXT_platform_wayland"))
+	return ctx_fail(c, "EGL: no wayland platform");
+    c->edpy = gpd(EGL_PLATFORM_WAYLAND_EXT, c->wl_display, NULL);
+    /* initialising again is a no-op, it is never terminated: another
+       context (or epx) may use the same display */
+    if (c->edpy == EGL_NO_DISPLAY || !xf_eglInitialize(c->edpy, &maj, &min)) {
+	snprintf(err, sizeof(err), "eglInitialize failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    if (!xf_eglBindAPI(EGL_OPENGL_API))
+	return ctx_fail(c, "eglBindAPI(EGL_OPENGL_API) failed");
+    if (!xf_eglChooseConfig(c->edpy, attrs, cfgs, 64, &n) || n < 1)
+	return ctx_fail(c, "eglChooseConfig: no config");
+    /* no alpha: an alpha channel would make the window translucent */
+    for (i = 0; i < n; i++) {
+	EGLint a = 0, st = 0;
+	xf_eglGetConfigAttrib(c->edpy, cfgs[i], EGL_ALPHA_SIZE, &a);
+	xf_eglGetConfigAttrib(c->edpy, cfgs[i], EGL_STENCIL_SIZE, &st);
+	if (a == 0 && (best < 0 || st > 0)) { best = i; if (st > 0) break; }
+    }
+    cfg = cfgs[best < 0 ? 0 : best];
+    c->wl_ewin = xf_wl_egl_window_create(c->wl_surface, c->width, c->height);
+    if (!c->wl_ewin)
+	return ctx_fail(c, "wl_egl_window_create failed");
+    c->esurf = xf_eglCreateWindowSurface(c->edpy, cfg,
+					 (EGLNativeWindowType) c->wl_ewin, NULL);
+    if (c->esurf == EGL_NO_SURFACE) {
+	snprintf(err, sizeof(err), "eglCreateWindowSurface failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    c->ectx = xf_eglCreateContext(c->edpy, cfg, EGL_NO_CONTEXT, NULL);
+    if (c->ectx == EGL_NO_CONTEXT) {
+	snprintf(err, sizeof(err), "eglCreateContext failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    if (!xf_eglMakeCurrent(c->edpy, c->esurf, c->esurf, c->ectx)) {
+	snprintf(err, sizeof(err), "eglMakeCurrent failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    if (c->swap_interval >= 0)
+	xf_eglSwapInterval(c->edpy, c->swap_interval);
+    return 0;
+}
+
+static int ctx_init_egl(ctx_t* c)
+{
+    char err[128];
+    EGLConfig cfg = (EGLConfig) 0;      /* EGL_NO_CONFIG_KHR */
+
+    if (c->wl_surface)
+	return ctx_init_wayland(c);
+    if (egl_display(err, sizeof(err)) < 0)
+	return ctx_fail(c, err);
+    c->edpy = egl_dpy;
+    if (!xf_eglBindAPI(EGL_OPENGL_API))
+	return ctx_fail(c, "eglBindAPI(EGL_OPENGL_API) failed");
+    if (!egl_no_config || !egl_surfaceless) {
+	static const EGLint attrs[] = {
+	    EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+	    EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+	    EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+	    EGL_DEPTH_SIZE, 24, EGL_NONE };
+	EGLint n = 0;
+	if (!xf_eglChooseConfig(c->edpy, attrs, &cfg, 1, &n) || n < 1)
+	    return ctx_fail(c, "eglChooseConfig: no config");
+    }
+    c->ectx = xf_eglCreateContext(c->edpy, cfg, EGL_NO_CONTEXT, NULL);
+    if (c->ectx == EGL_NO_CONTEXT) {
+	snprintf(err, sizeof(err), "eglCreateContext failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    if (!egl_surfaceless) {     /* a pbuffer stands in for a surface */
+	EGLint pb[] = { EGL_WIDTH, c->width, EGL_HEIGHT, c->height, EGL_NONE };
+	c->esurf = xf_eglCreatePbufferSurface(c->edpy, cfg, pb);
+	if (c->esurf == EGL_NO_SURFACE)
+	    return ctx_fail(c, "eglCreatePbufferSurface failed");
+    }
+    if (!xf_eglMakeCurrent(c->edpy, c->esurf, c->esurf, c->ectx)) {
+	snprintf(err, sizeof(err), "eglMakeCurrent failed (0x%x)",
+		 xf_eglGetError());
+	return ctx_fail(c, err);
+    }
+    return 0;
+}
+
+static void ctx_cleanup_egl(ctx_t* c)
+{
+    if (c->edpy == EGL_NO_DISPLAY) return;
+    xf_eglMakeCurrent(c->edpy, EGL_NO_SURFACE, EGL_NO_SURFACE,
+		      EGL_NO_CONTEXT);
+    if (c->esurf) xf_eglDestroySurface(c->edpy, c->esurf);
+    if (c->ectx) xf_eglDestroyContext(c->edpy, c->ectx);
+    if (c->wl_ewin) xf_wl_egl_window_destroy(c->wl_ewin);
+    c->esurf = EGL_NO_SURFACE;
+    c->ectx = EGL_NO_CONTEXT;
+    c->wl_ewin = NULL;
+}
+
 static void ctx_cleanup_x(ctx_t* c)
 {
     int i;
     for (i = 0; i < 4; i++) ctx_hold(c, i, NULL);
+    if (c->egl) { ctx_cleanup_egl(c); return; }
     if (!c->dpy) return;
     if (c->glx) {
 	xf_glXMakeCurrent(c->dpy, None, NULL);
@@ -934,7 +1173,7 @@ static void handle_x_events(ctx_t* c)
 static void* ctx_main(void* arg)
 {
     ctx_t* c = (ctx_t*) arg;
-    int r = ctx_init_x(c);
+    int r = c->egl ? ctx_init_egl(c) : ctx_init_x(c);
     struct pollfd fds[2];
 
     enif_mutex_lock(c->mtx);
@@ -990,7 +1229,7 @@ static void* ctx_main(void* arg)
 	empty = (c->head == NULL) && !c->quit;
 	enif_mutex_unlock(c->mtx);
 	if (empty) {
-	    fds[0].fd = ConnectionNumber(c->dpy);
+	    fds[0].fd = c->dpy ? ConnectionNumber(c->dpy) : -1;
 	    fds[0].events = POLLIN;
 	    fds[1].fd = c->efd;
 	    fds[1].events = POLLIN;
@@ -1772,12 +2011,13 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     ctx_handle_t* h;
     ERL_NIF_TERM m = argv[0], t, r;
     ErlNifUInt64 win;
-    int err;
+    int err, bad = 0;
+    const char* why = NULL;
     (void) argc;
 
     if (!enif_is_map(env, m))
 	return enif_make_badarg(env);
-    if (!gl_handle || !x11_handle)
+    if (!gl_handle)
 	return enif_make_tuple2(env, ATOM(error),
 				enif_make_tuple2(env, ATOM(notsup),
 						 make_cstr(env, dl_error)));
@@ -1812,6 +2052,48 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
 	c->hidden = (t == ATOM(false));
     if (enif_get_map_value(env, m, ATOM(tag), &t))
 	c->tag = enif_make_copy(c->tag_env, t);
+    if (enif_get_map_value(env, m, ATOM(wayland), &t)) {
+	const ERL_NIF_TERM* tv;
+	int ar;
+	ErlNifUInt64 d, sf;
+	if (enif_get_tuple(env, t, &ar, &tv) && ar == 2 &&
+	    enif_get_uint64(env, tv[0], &d) && enif_get_uint64(env, tv[1], &sf)
+	    && d && sf) {
+	    c->wl_display = (void*) (uintptr_t) d;
+	    c->wl_surface = (void*) (uintptr_t) sf;
+	}
+	else
+	    bad = 1;
+    }
+    if (enif_get_map_value(env, m, ATOM(platform), &t)) {
+	if (t == ATOM(egl)) c->platform = PLATFORM_EGL;
+	else if (t == ATOM(glx)) c->platform = PLATFORM_GLX;
+	else if (t != ATOM(auto)) bad = 1;
+    }
+    /* auto: EGL for a wayland surface and for hidden contexts (no window
+       system needed), else GLX */
+    c->egl = (c->platform == PLATFORM_EGL) || (c->wl_surface != NULL) ||
+	(c->platform == PLATFORM_AUTO && c->hidden && !c->foreign &&
+	 egl_handle);
+    if (!bad && c->wl_surface && (c->foreign || c->platform == PLATFORM_GLX))
+	bad = 1;
+    else if (!bad && c->egl &&
+	     (!egl_handle || (c->wl_surface && !wlegl_handle) ||
+	      (!c->wl_surface && (c->foreign || !c->hidden)))) {
+	why = !egl_handle ? (egl_error[0] ? egl_error : "libEGL not loaded")
+	    : (c->wl_surface ? "libwayland-egl not loaded"
+	       : "egl: a wayland window or a hidden context (visible => false)");
+    }
+    else if (!bad && !c->egl && (!x11_handle || !glx_ok))
+	why = x11_handle ? "libGL has no GLX" : dl_error;
+    if (bad || why) {
+	c->quit = 1;
+	enif_release_resource(h);
+	if (bad) return enif_make_badarg(env);
+	return enif_make_tuple2(env, ATOM(error),
+				enif_make_tuple2(env, ATOM(notsup),
+						 make_cstr(env, why)));
+    }
 
     c->refc++;                  /* the thread */
     if (c->efd < 0 || start_thread(c) != 0) {
@@ -2030,7 +2312,7 @@ static ERL_NIF_TERM nif_bench_dbl(ErlNifEnv* env, int argc, const ERL_NIF_TERM a
 static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
 {
     ERL_NIF_TERM missing = enif_make_list(env, 0);
-    ERL_NIF_TERM keys[5], vals[5], m;
+    ERL_NIF_TERM keys[7], vals[7], m;
     int i;
     (void) argc; (void) argv;
     for (i = 0; gl_tab[i].name; i++)
@@ -2044,7 +2326,9 @@ static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]
     keys[3] = ATOM(error);   vals[3] = make_cstr(env, dl_error);
     keys[4] = enif_make_atom(env, "fast_terms");
     vals[4] = fast_ok ? ATOM(true) : ATOM(false);
-    enif_make_map_from_arrays(env, keys, vals, 5, &m);
+    keys[5] = ATOM(egl);     vals[5] = egl_handle ? ATOM(true) : ATOM(false);
+    keys[6] = ATOM(glx);     vals[6] = glx_ok ? ATOM(true) : ATOM(false);
+    enif_make_map_from_arrays(env, keys, vals, 7, &m);
     return m;
 }
 
@@ -2080,20 +2364,53 @@ static void load_libs(void)
 		break;
 	    }
     }
+    static const char* egl_names[] = { "libEGL.so.1", "libEGL.so", NULL };
+
+    /* libEGL is optional; with libglvnd the GL entry points of libGL
+       dispatch to the current context whether GLX or EGL made it */
+    if ((egl_handle = dlopen(egl_names[0], RTLD_NOW | RTLD_LOCAL)) == NULL &&
+	(egl_handle = dlopen(egl_names[1], RTLD_NOW | RTLD_LOCAL)) == NULL)
+	snprintf(egl_error, sizeof(egl_error), "%s", dlerror());
+    else {
+	for (i = 0; egl_tab[i].name; i++)
+	    *egl_tab[i].fp = dlsym(egl_handle, egl_tab[i].name);
+	for (i = 0; egl_tab[i].name; i++)
+	    if (*egl_tab[i].fp == NULL) {
+		snprintf(egl_error, sizeof(egl_error), "missing %s",
+			 egl_tab[i].name);
+		dlclose(egl_handle);
+		egl_handle = NULL;
+		break;
+	    }
+    }
+    if (egl_handle &&
+	((wlegl_handle = dlopen("libwayland-egl.so.1", RTLD_NOW|RTLD_LOCAL))
+	 != NULL)) {
+	for (i = 0; wlegl_tab[i].name; i++)
+	    if ((*wlegl_tab[i].fp = dlsym(wlegl_handle, wlegl_tab[i].name))
+		== NULL) {
+		dlclose(wlegl_handle);
+		wlegl_handle = NULL;
+		break;
+	    }
+    }
     if ((gl_handle = dl_open_first(gl_names)) != NULL) {
 	for (i = 0; glx_tab[i].name; i++)
 	    *glx_tab[i].fp = dlsym(gl_handle, glx_tab[i].name);
+	glx_ok = 1;
 	for (i = 0; glx_tab[i].name; i++)
 	    if (*glx_tab[i].fp == NULL) {
 		snprintf(dl_error, sizeof(dl_error), "missing %s",
 			 glx_tab[i].name);
-		dlclose(gl_handle);
-		gl_handle = NULL;
-		return;
+		glx_ok = 0;
+		break;
 	    }
 	for (i = 0; gl_tab[i].name; i++) {
 	    void* f = dlsym(gl_handle, gl_tab[i].name);
-	    if (!f) f = xf_glXGetProcAddressARB((const GLubyte*) gl_tab[i].name);
+	    if (!f && glx_ok)
+		f = xf_glXGetProcAddressARB((const GLubyte*) gl_tab[i].name);
+	    if (!f && egl_handle)
+		f = (void*) xf_eglGetProcAddress(gl_tab[i].name);
 	    *gl_tab[i].fp = f;
 	}
     }
@@ -2120,6 +2437,7 @@ static int load(ErlNifEnv* env, void** priv, ERL_NIF_TERM info)
     data_rt = enif_open_resource_type(env, NULL, "glp_data", data_dtor,
 				      ERL_NIF_RT_CREATE, NULL);
     xerr_mtx = enif_mutex_create("glp_xerr");
+    egl_mtx = enif_mutex_create("glp_egl");
     load_libs();
     return 0;
 }

@@ -5,14 +5,21 @@
 %%%   {ok, #{id := TexId, width := W, height := H}} = glp_tex:load("brick.jpg")
 %%%   File = glp_tex:find("BRKWEA_T.JPG", [Dir1, Dir2])   % case insensitive
 -module(glp_tex).
--export([load/1, find/2, read_rgba/1]).
+-export([load/1, load_data/1, find/2, read_rgba/1, read_rgba_data/1]).
 
 -include("../include/gl.hrl").
 
 
 %% read and upload, needs a current glp context
 load(File) ->
-    case read_rgba(File) of
+    upload(read_rgba(File), #{file => File}).
+
+%% the same from an image file's contents (an image embedded in a model)
+load_data(Bin) ->
+    upload(read_rgba_data(Bin), #{}).
+
+upload(Read, Info) ->
+    case Read of
         {ok, W, H, Pixels} ->
             [Tex] = glp:genTextures(1),
             glp:exec([{bindTexture, ?GL_TEXTURE_2D, Tex},
@@ -26,14 +33,18 @@ load(File) ->
                       {texImage2D, ?GL_TEXTURE_2D, 0, ?GL_RGBA, W, H, 0,
                        ?GL_RGBA, ?GL_UNSIGNED_BYTE, Pixels},
                       {bindTexture, ?GL_TEXTURE_2D, 0}]),
-            {ok, #{id => Tex, width => W, height => H, file => File}};
+            {ok, Info#{id => Tex, width => W, height => H}};
         Error ->
             Error
     end.
 
 %% image file -> {ok, Width, Height, RGBA rows top first}
-read_rgba(File) ->
-    try epx_image:load(File) of
+read_rgba(File) -> rgba(fun() -> epx_image:load(File) end).
+
+read_rgba_data(Bin) -> rgba(fun() -> epx_image:load_binary(Bin) end).
+
+rgba(Load) ->
+    try Load() of
         {ok, Img} ->
             case epx_image:pixmaps(Img) of
                 [Src | _] ->
