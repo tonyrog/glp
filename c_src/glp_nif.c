@@ -18,11 +18,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <dlfcn.h>
 #include <time.h>
+#include <errno.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <process.h>
+#include <GL/gl.h>
+#include <GL/glext.h>
+#else
+#include <dlfcn.h>
 #include <poll.h>
 #include <unistd.h>
-#include <errno.h>
 #include <sys/eventfd.h>
 #include <pthread.h>
 
@@ -33,6 +40,7 @@
 #include <GL/glx.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#endif
 
 #include "erl_nif.h"
 #include "glp_fast.h"
@@ -52,6 +60,7 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
 /* dynamically loaded functions                                        */
 /* ------------------------------------------------------------------ */
 
+#ifndef _WIN32
 #define X11_FUNCS							\
     XF(Display*, XOpenDisplay, (const char*))				\
     XF(int, XCloseDisplay, (Display*))					\
@@ -110,6 +119,7 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
     XF(void*, wl_egl_window_create, (void*,int,int))			\
     XF(void, wl_egl_window_destroy, (void*))				\
     XF(void, wl_egl_window_resize, (void*,int,int,int,int))
+#endif /* !_WIN32 */
 
 #define GL_FUNCS							\
     GF(void, glClearColor, (GLclampf,GLclampf,GLclampf,GLclampf))	\
@@ -196,12 +206,14 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
 /* the rest of the GL API, generated: make -C gen_src gl */
 #include "glp_gl_funcs.h"
 
+#ifndef _WIN32
 #define XF(r,n,a) static r (*xf_##n) a = NULL;
 X11_FUNCS
 GLX_FUNCS
 EGL_FUNCS
 WLEGL_FUNCS
 #undef XF
+#endif
 #define GF(r,n,a) static r (APIENTRY *fp_##n) a = NULL;
 GL_FUNCS GL_FUNCS_GEN
 #undef GF
@@ -209,6 +221,7 @@ static void* fp_none = (void*) &fp_none;   /* "always loaded" */
 
 typedef struct { const char* name; void** fp; } fentry_t;
 
+#ifndef _WIN32
 static fentry_t x11_tab[] = {
 #define XF(r,n,a) { #n, (void**) &xf_##n },
     X11_FUNCS
@@ -227,6 +240,7 @@ static fentry_t wlegl_tab[] = {
 #undef XF
     { NULL, NULL }
 };
+#endif
 static fentry_t gl_tab[] = {
 #define GF(r,n,a) { #n, (void**) &fp_##n },
     GL_FUNCS GL_FUNCS_GEN
@@ -238,16 +252,18 @@ static void* x11_handle = NULL;
 static void* gl_handle  = NULL;
 static int   glx_ok     = 0;      /* GLX entry points found in libGL */
 static void* egl_handle = NULL;
-static void* wlegl_handle = NULL;
 static char  dl_error[256] = "";
-static char  egl_error[256] = "";
 
 /* one EGL display for all EGL contexts, initialised on first use, never
    terminated (eglTerminate would pull it from under other contexts) */
 static ErlNifMutex* egl_mtx;
+#ifndef _WIN32
+static void* wlegl_handle = NULL;
+static char  egl_error[256] = "";
 static EGLDisplay egl_dpy = EGL_NO_DISPLAY;
 static int egl_no_config = 0;     /* EGL_KHR_no_config_context */
 static int egl_surfaceless = 0;   /* EGL_KHR_surfaceless_context */
+#endif
 
 /* ------------------------------------------------------------------ */
 /* data structures                                                     */
@@ -295,7 +311,11 @@ typedef struct ctx {
     ErlNifCond*  cnd;
     batch_t*   head;
     batch_t**  tail;
+#ifdef _WIN32
+    HANDLE     wake;         /* event object, wakes the GL thread */
+#else
     int        efd;          /* eventfd, wakes the GL thread */
+#endif
     int        refc;         /* handle + GL thread */
     int        quit;
     /* frame pacing, protected by mtx */
@@ -306,7 +326,7 @@ typedef struct ctx {
     int        init_err;
     char       errbuf[128];
     /* options */
-    Window     foreign;
+    uint64_t   foreign;      /* someone's window: X window id, HWND */
     int        width, height;
     char       title[128];
     char       display_name[128];
@@ -316,8 +336,14 @@ typedef struct ctx {
     ErlNifEnv* tag_env;
     ERL_NIF_TERM tag;
     /* GL thread only */
+#ifdef _WIN32
+    HWND       hwnd;
+    HDC        hdc;
+    HGLRC      hglrc;
+#else
     Display*   dpy;
     Window     win;
+#endif
     int        own_window;
     int        hidden;      /* own window never mapped (offscreen use) */
     int        platform;    /* PLATFORM_AUTO | _GLX | _EGL, as asked */
@@ -328,12 +354,14 @@ typedef struct ctx {
     void*      wl_parent;   /* wayland_sub: another toolkit's surface, */
     glp_wlsub_t* wl_sub;    /* ... and our subsurface on it */
     int        sub_x, sub_y, scale;
+#ifndef _WIN32
     EGLDisplay edpy;
     EGLContext ectx;
     EGLSurface esurf;       /* pbuffer, when not surfaceless */
     Colormap   cmap;
     GLXContext glx;
     Atom       wm_delete;
+#endif
     int        in_begin;
     data_t*    hold[4];      /* client arrays: vertex,normal,color,texcoord */
     /* statistics (GL thread) */
@@ -441,6 +469,7 @@ static int op_lookup(ERL_NIF_TERM a)
 /* X error handling (shared with other X users in the VM, e.g. epx)    */
 /* ------------------------------------------------------------------ */
 static ErlNifMutex*  xerr_mtx;
+#ifndef _WIN32
 static XErrorHandler xerr_prev = NULL;
 static int           xerr_installed = 0;
 static Display*      xerr_dpy[MAX_DISPLAYS];
@@ -477,6 +506,7 @@ static void xerr_register(Display* d, int add)
     }
     enif_mutex_unlock(xerr_mtx);
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* helpers used by op code (GL thread)                                 */
@@ -688,13 +718,21 @@ static void ctx_release_waiters(ctx_t* c, int all)
     }
 }
 
+#ifdef _WIN32
+static void wgl_swap(ctx_t* c);
+#endif
+
 static void ctx_swap(ctx_t* c)
 {
+#ifdef _WIN32
+    wgl_swap(c);
+#else
     if (c->egl) {               /* hidden surfaceless: nothing to show */
 	if (c->esurf) xf_eglSwapBuffers(c->edpy, c->esurf);
     }
     else
 	xf_glXSwapBuffers(c->dpy, c->win);
+#endif
     enif_mutex_lock(c->mtx);
     c->swaps_done++;
     if (c->waiters) ctx_release_waiters(c, 0);
@@ -708,8 +746,10 @@ static void ctx_resize(ctx_t* c, int w, int h)
     if (w <= 0 || h <= 0) return;
     c->width = w;
     c->height = h;
+#ifndef _WIN32
     if (c->wl_ewin)
         xf_wl_egl_window_resize(c->wl_ewin, w * c->scale, h * c->scale, 0, 0);
+#endif
 }
 
 /* the window moved inside its toplevel (wayland subsurface, else no-op) */
@@ -717,7 +757,9 @@ static void ctx_move(ctx_t* c, int x, int y)
 {
     c->sub_x = x;
     c->sub_y = y;
+#ifndef _WIN32
     if (c->wl_sub) glp_wlsub_move(c->wl_sub, x, y);
+#endif
 }
 
 static ERL_NIF_TERM ctx_stats(ErlNifEnv* E, ctx_t* c)
@@ -729,9 +771,17 @@ static ERL_NIF_TERM ctx_stats(ErlNifEnv* E, ctx_t* c)
 
 static uint64_t now_ns(void)
 {
+#ifdef _WIN32
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER t;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&t);
+    return (uint64_t) ((double) t.QuadPart * 1e9 / (double) freq.QuadPart);
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t) ts.tv_sec * 1000000000ull + ts.tv_nsec;
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -830,6 +880,10 @@ static int ctx_fail(ctx_t* c, const char* msg)
     return -1;
 }
 
+#ifdef _WIN32
+static void* ctx_main(void* arg);
+#include "glp_wgl.h"
+#else
 static GLXFBConfig pick_config_for_visual(ctx_t* c, int scr, VisualID vid,
 					  GLXFBConfig** cfgs_out)
 {
@@ -1195,11 +1249,25 @@ static void handle_x_events(ctx_t* c)
     }
 }
 
+/* until ctx_wake, or an X event for our own window */
+static void ctx_wait(ctx_t* c)
+{
+    struct pollfd fds[2];
+    fds[0].fd = c->dpy ? ConnectionNumber(c->dpy) : -1;
+    fds[0].events = POLLIN;
+    fds[1].fd = c->efd;
+    fds[1].events = POLLIN;
+    if (poll(fds, 2, -1) > 0 && (fds[1].revents & POLLIN)) {
+	uint64_t v;
+	if (read(c->efd, &v, sizeof(v)) < 0) { /* ignore */ }
+    }
+}
+#endif /* !_WIN32 */
+
 static void* ctx_main(void* arg)
 {
     ctx_t* c = (ctx_t*) arg;
     int r = c->egl ? ctx_init_egl(c) : ctx_init_x(c);
-    struct pollfd fds[2];
 
     enif_mutex_lock(c->mtx);
     c->init_done = 1;
@@ -1253,16 +1321,7 @@ static void* ctx_main(void* arg)
 	enif_mutex_lock(c->mtx);
 	empty = (c->head == NULL) && !c->quit;
 	enif_mutex_unlock(c->mtx);
-	if (empty) {
-	    fds[0].fd = c->dpy ? ConnectionNumber(c->dpy) : -1;
-	    fds[0].events = POLLIN;
-	    fds[1].fd = c->efd;
-	    fds[1].events = POLLIN;
-	    if (poll(fds, 2, -1) > 0 && (fds[1].revents & POLLIN)) {
-		uint64_t v;
-		if (read(c->efd, &v, sizeof(v)) < 0) { /* ignore */ }
-	    }
-	}
+	if (empty) ctx_wait(c);
     }
     ctx_cleanup_x(c);
     enif_mutex_lock(c->mtx);
@@ -1277,11 +1336,13 @@ static void* ctx_main(void* arg)
     return NULL;
 }
 
+#ifndef _WIN32
 static void ctx_wake(ctx_t* c)
 {
     uint64_t one = 1;
     if (write(c->efd, &one, sizeof(one)) < 0) { /* counter full: awake */ }
 }
+#endif
 
 static void ctx_stop(ctx_t* c)
 {
@@ -1314,7 +1375,11 @@ static void ctx_free(ctx_t* c)
 	batch_drop(b);
     }
     ctx_release_waiters(c, 1);
+#ifdef _WIN32
+    if (c->wake) CloseHandle(c->wake);
+#else
     if (c->efd >= 0) close(c->efd);
+#endif
     if (c->tag_env) enif_free_env(c->tag_env);
     enif_cond_destroy(c->cnd);
     enif_mutex_destroy(c->mtx);
@@ -2014,6 +2079,7 @@ static void map_str(ErlNifEnv* env, ERL_NIF_TERM m, ERL_NIF_TERM k,
     }
 }
 
+#ifndef _WIN32
 static int start_thread(ctx_t* c)
 {
     pthread_t tid;
@@ -2026,6 +2092,7 @@ static int start_thread(ctx_t* c)
     if (r == 0) pthread_setname_np(tid, "glp_ctx");
     return r;
 }
+#endif
 
 /* create_context_(#{window, width, height, title, debug, tag,
                      swap_interval, display}) */
@@ -2052,7 +2119,11 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     c->mtx = enif_mutex_create("glp_ctx");
     c->cnd = enif_cond_create("glp_ctx");
     c->tail = &c->head;
+#ifdef _WIN32
+    c->wake = CreateEventA(NULL, FALSE, FALSE, NULL);    /* auto reset */
+#else
     c->efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+#endif
     c->width = 640;
     c->height = 480;
     c->swap_interval = -1;
@@ -2066,7 +2137,7 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
 
     if (enif_get_map_value(env, m, ATOM(window), &t) &&
 	enif_get_uint64(env, t, &win))
-	c->foreign = (Window) win;
+	c->foreign = win;
     map_int(env, m, ATOM(width), &c->width);
     map_int(env, m, ATOM(height), &c->height);
     map_int(env, m, ATOM(swap_interval), &c->swap_interval);
@@ -2113,6 +2184,13 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
 	else if (t == ATOM(glx)) c->platform = PLATFORM_GLX;
 	else if (t != ATOM(auto)) bad = 1;
     }
+#ifdef _WIN32
+    /* WGL only: a window of our own (hidden or not) or someone's HWND */
+    c->egl = 0;
+    if (!bad && (c->wl_surface || c->platform == PLATFORM_EGL ||
+		 c->platform == PLATFORM_GLX))
+	why = "Windows: WGL only (no egl, glx or wayland)";
+#else
     /* auto: EGL for a wayland surface and for hidden contexts (no window
        system needed), else GLX */
     c->egl = (c->platform == PLATFORM_EGL) || (c->wl_surface != NULL) ||
@@ -2129,6 +2207,7 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     }
     else if (!bad && !c->egl && (!x11_handle || !glx_ok))
 	why = x11_handle ? "libGL has no GLX" : dl_error;
+#endif
     if (bad || why) {
 	c->quit = 1;
 	enif_release_resource(h);
@@ -2139,7 +2218,11 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     }
 
     c->refc++;                  /* the thread */
+#ifdef _WIN32
+    if (!c->wake || start_thread(c) != 0) {
+#else
     if (c->efd < 0 || start_thread(c) != 0) {
+#endif
 	c->refc--;
 	c->quit = 1;
 	enif_release_resource(h);
@@ -2359,6 +2442,19 @@ static ERL_NIF_TERM nif_native_window(ErlNifEnv* env, int argc,
                                       const ERL_NIF_TERM argv[])
 {
     ErlNifUInt64 w;
+#ifdef _WIN32
+    RECT r;
+    (void) argc;
+    /* wxMSW: getHandle is the HWND itself */
+    if (!enif_get_uint64(env, argv[0], &w)) return enif_make_badarg(env);
+    if (!IsWindow((HWND) (uintptr_t) w) ||
+	!GetClientRect((HWND) (uintptr_t) w, &r))
+	return enif_make_tuple2(env, ATOM(error), make_cstr(env, "bad window"));
+    return enif_make_tuple4(env, enif_make_atom(env, "win32"),
+			    enif_make_uint64(env, w),
+			    enif_make_int(env, r.right),
+			    enif_make_int(env, r.bottom));
+#else
     glp_native_t n;
     char err[128];
     (void) argc;
@@ -2381,6 +2477,7 @@ static ERL_NIF_TERM nif_native_window(ErlNifEnv* env, int argc,
         t[7] = enif_make_int(env, n.scale);
         return enif_make_tuple_from_array(env, t, 8);
     }
+#endif
 }
 
 static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[])
@@ -2410,6 +2507,7 @@ static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]
 /* load                                                                */
 /* ------------------------------------------------------------------ */
 
+#ifndef _WIN32
 static void* dl_open_first(const char** names)
 {
     void* h;
@@ -2489,6 +2587,7 @@ static void load_libs(void)
 	}
     }
 }
+#endif
 
 static int load(ErlNifEnv* env, void** priv, ERL_NIF_TERM info)
 {
@@ -2512,6 +2611,9 @@ static int load(ErlNifEnv* env, void** priv, ERL_NIF_TERM info)
 				      ERL_NIF_RT_CREATE, NULL);
     xerr_mtx = enif_mutex_create("glp_xerr");
     egl_mtx = enif_mutex_create("glp_egl");
+#ifdef _WIN32
+    wgl_mtx = enif_mutex_create("glp_wgl");
+#endif
     load_libs();
     return 0;
 }

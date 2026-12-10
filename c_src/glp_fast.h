@@ -27,7 +27,10 @@
 #define FT_FLOAT_SUBTAG   (0x6 << 2)
 #define FT_HEADER_FLONUM  ((1 << FT_ARITY_OFFS) | FT_FLOAT_SUBTAG)  /* 64-bit */
 
-#define FT_PTR(t)       ((const ERL_NIF_TERM*)((t) & ~(ERL_NIF_TERM)FT_PRIMARY_MASK))
+/* pointers are 8 byte aligned; bit 2 is TAG_LITERAL_PTR where OTP has
+   no reserved literal range (64-bit Windows), so mask all three */
+#define FT_PTR_MASK     0x7
+#define FT_PTR(t)       ((const ERL_NIF_TERM*)((t) & ~(ERL_NIF_TERM)FT_PTR_MASK))
 #define FT_IS_BOXED(t)  (((t) & FT_PRIMARY_MASK) == FT_PRIMARY_BOXED)
 #define FT_IS_LIST(t)   (((t) & FT_PRIMARY_MASK) == FT_PRIMARY_LIST)
 #define FT_IS_SMALL(t)  (((t) & FT_IMMED1_MASK) == FT_IMMED1_SMALL)
@@ -126,7 +129,10 @@ static inline int fast_is_nil(ErlNifEnv* env, ERL_NIF_TERM t)
 static int fast_selftest(ErlNifEnv* env)
 {
     static const double ds[] = { 0.0, 1.25, -3.5e300, 1e-300 };
-    static const long   is[] = { 0, 1, -1, 4711, -12345, (1L<<40), -(1L<<40) };
+    /* int64: long is 32 bits on Win64 */
+    static const ErlNifSInt64 is[] = { 0, 1, -1, 4711, -12345,
+                                       ((ErlNifSInt64) 1 << 40),
+                                       -((ErlNifSInt64) 1 << 40) };
     ERL_NIF_TERM t, h, tl, l, tup, nil;
     const ERL_NIF_TERM* el;
     unsigned k;
@@ -145,7 +151,7 @@ static int fast_selftest(ErlNifEnv* env)
 	}
     }
     for (k = 0; k < sizeof(is)/sizeof(is[0]); k++) {
-	t = enif_make_long(env, is[k]);
+	t = enif_make_int64(env, is[k]);
 	if (!FT_IS_SMALL(t) || FT_SMALL(t) != is[k] || FT_IS_FLOAT(t)) return 0;
     }
     /* a bignum must not look like a small or a float */

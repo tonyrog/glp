@@ -1054,6 +1054,12 @@ select_step(S = #{sel := Cur}, Step) ->
 
 select(S, none) -> S#{sel => none};
 select(S, Id) ->
+    case glp_scene:node(scene_of(S), Id) of
+        undefined -> S;                 % unknown id (remote control): ignore
+        _ -> select_node(S, Id)
+    end.
+
+select_node(S, Id) ->
     Scene = scene_of(S),
     {Start, _} = glp_scene:frames(Scene),
     Worlds = glp_scene:node_matrices(Scene, Start, fun(_, _) -> identity end),
