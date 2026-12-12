@@ -12,6 +12,7 @@
 %%%                      axis => {AX, AY, AZ}}}.   world, unit
 %%%   {action, forward, [{spin, [wheel_fl, {wheel_fr, -360}], 360}]}.
 %%%   {action, look_left, [{to, head, 90, 0.5}]}.
+%%%   {hidden, ["driver", {group, "77c1...", {...}, 1288}]}.
 %%%
 %%% Nodes are referred to by content (glp_ident refs) or by an alias of
 %%% one; node ids of the loaded file are never saved.
@@ -20,6 +21,10 @@
 %%% that belongs to another part.  A part follows its parent part; with
 %%% a pivot and an axis it also turns, by its angle (degrees), around
 %%% the axis through the pivot.  A part without an axis is a group.
+%%%
+%%% Hidden nodes are not drawn, picked or framed, nor is anything below
+%%% them in the model; the model file is never changed.  Parts and
+%%% actions still move them.
 %%%
 %%% Action steps:
 %%%   {spin, [Part | {Part, DegPerSec}], DegPerSec}  turn until stopped
@@ -60,6 +65,7 @@
 -export([radii/3, radius/2]).
 -export([run/0, run/1, set_radii/2, toggle/4, stop_all/1, advance/3,
          angles/1, moves/1, running/1]).
+-export([hidden/1, hide/2, unhide/2, hidden_nodes/3]).
 -export([print/1]).
 
 %% ---------------------------------------------------------------------
@@ -71,7 +77,7 @@ file(ModelFile) -> ModelFile ++ ".rig".
 
 new(ModelFile) ->
     #{file => file(ModelFile), model => filename:basename(ModelFile),
-      aliases => [], parts => [], actions => []}.
+      aliases => [], parts => [], actions => [], hidden => []}.
 
 load(ModelFile) ->
     R = new(ModelFile),
@@ -80,6 +86,7 @@ load(ModelFile) ->
             lists:foldl(fun({alias, N, Ref}, Acc) -> alias(Acc, N, Ref);
                            ({part, N, P}, Acc) -> add_part(Acc, N, P);
                            ({action, N, Steps}, Acc) -> set_action(Acc, N, Steps);
+                           ({hidden, Es}, Acc) -> lists:foldl(fun(E, A) -> hide(A, E) end, Acc, Es);
                            (_, Acc) -> Acc
                         end, R, Terms);
         {error, enoent} -> R;
@@ -92,7 +99,8 @@ save(R = #{file := File, model := Model, aliases := As, parts := Ps, actions := 
     Text = [io_lib:format("%% glp rig, see glp_rig.erl~n{model, ~p}.~n~n", [Model]),
             [io_lib:format("{alias, ~p,~n ~p}.~n", [N, Ref]) || {N, Ref} <- As],
             [io_lib:format("{part, ~p,~n ~p}.~n", [N, P]) || {N, P} <- Ps],
-            [io_lib:format("{action, ~p,~n ~p}.~n", [N, S]) || {N, S} <- Acts]],
+            [io_lib:format("{action, ~p,~n ~p}.~n", [N, S]) || {N, S} <- Acts],
+            [io_lib:format("{hidden,~n ~p}.~n", [Hs]) || Hs <- [hidden(R)], Hs =/= []]],
     case file:write_file(File, unicode:characters_to_binary(Text)) of
         ok -> {ok, R};
         Error -> Error
@@ -122,7 +130,8 @@ unalias(R = #{aliases := As}, Name) ->
     end.
 
 entries(R = #{parts := Ps}, F) ->
-    R#{parts => [{N, P#{nodes => [F(E) || E <- Ns]}} || {N, P = #{nodes := Ns}} <- Ps]}.
+    R#{parts => [{N, P#{nodes => [F(E) || E <- Ns]}} || {N, P = #{nodes := Ns}} <- Ps],
+       hidden => [F(E) || E <- hidden(R)]}.
 
 alias_of(#{aliases := As}, Ref) ->
     case lists:keyfind(Ref, 2, As) of
@@ -432,6 +441,42 @@ unit({X, Y, Z}) ->
 
 %% ---------------------------------------------------------------------
 
+%% ---------------------------------------------------------------------
+%% hidden nodes: entries (alias or ref) whose subtrees are not drawn
+%% ---------------------------------------------------------------------
+
+hidden(R) -> maps:get(hidden, R, []).
+
+hide(R, E) -> R#{hidden => (hidden(R) -- [E]) ++ [E]}.
+
+%% E is an entry, or a ref that an alias names
+unhide(R, E) ->
+    Es = [E | [A || A <- [alias_of(R, E)], A =/= none]],
+    R#{hidden => hidden(R) -- Es}.
+
+%% {#{NodeId => true} of every hidden node (the subtrees),
+%%  [{Entry, NodeId}] of the entries that resolve, [Entry] that do not}
+hidden_nodes(R, #{nodes := Nodes}, Ix) ->
+    Kids = lists:foldl(fun(#{id := Id, parent := P}, Acc) ->
+                               maps:update_with(P, fun(L) -> [Id | L] end, [Id], Acc)
+                       end, #{}, Nodes),
+    {Roots, Bad} = lists:foldl(
+                     fun(E, {Rs, Bs}) ->
+                             case glp_ident:resolve(deref(R, E), Ix) of
+                                 {_, Id} -> {[{E, Id} | Rs], Bs};
+                                 error -> {Rs, [E | Bs]}
+                             end
+                     end, {[], []}, hidden(R)),
+    Set = lists:foldl(fun({_, Id}, Acc) -> below(Id, Kids, Acc) end, #{}, Roots),
+    {Set, lists:reverse(Roots), lists:reverse(Bad)}.
+
+below(Id, Kids, Acc) ->
+    case maps:is_key(Id, Acc) of
+        true -> Acc;
+        false -> lists:foldl(fun(K, A) -> below(K, Kids, A) end, Acc#{Id => true},
+                             maps:get(Id, Kids, []))
+    end.
+
 print(R = #{parts := Ps, actions := As}) ->
     io:format("rig ~s: ~w alias(es), ~w part(s), ~w action(s)~n",
               [maps:get(file, R), length(aliases(R)), length(Ps), length(As)]),
@@ -444,6 +489,7 @@ print(R = #{parts := Ps, actions := As}) ->
      || {N, P = #{nodes := Ns, parent := Par}} <- Ps],
     [io:format("  ~w action ~p: ~p~n", [I, N, S])
      || {I, {N, S}} <- lists:zip(lists:seq(1, length(As)), As)],
+    [io:format("  hidden: ~p~n", [Hs]) || Hs <- [hidden(R)], Hs =/= []],
     ok.
 
 vec({X, Y, Z}) -> io_lib:format("{~.3g,~.3g,~.3g}", [float(X), float(Y), float(Z)]);

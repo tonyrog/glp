@@ -42,7 +42,7 @@
 -module(glp_scene).
 -export([load/1, load/2, extensions/0, importer/1]).
 -export([node_matrices/3, bbox/2, bbox/3, info/1, frames/1, node_names/1]).
--export([subtree/2, node/2]).
+-export([subtree/2, node/2, hidden_fun/1]).
 -export([default_material/0, material/1]).
 -export([soup/5, positions_bbox/1, f32/1]).
 
@@ -162,7 +162,17 @@ world(N = #{id := Id, parent := P}, ById, Frame, Override, Acc) ->
 bbox(Scene, Hide) ->
     {Start, _} = frames(Scene),
     Worlds = node_matrices(Scene, Start, fun(_, _) -> identity end),
-    bbox(Scene, Worlds, fun(Node) -> not lists:member(maps:get(name, Node), Hide) end).
+    Hidden = hidden_fun(Hide),
+    bbox(Scene, Worlds, fun(Node) -> not Hidden(Node) end).
+
+%% Hide is a list of node names and node ids, or a map with them as keys:
+%% fun(Node) -> true when Node is hidden
+hidden_fun(Hide) when is_list(Hide) -> hidden_fun(maps:from_keys(Hide, true));
+hidden_fun(Hide) when map_size(Hide) =:= 0 -> fun(_) -> false end;
+hidden_fun(Hide) when is_map(Hide) ->
+    fun(#{id := Id, name := Name}) -> is_map_key(Id, Hide) orelse is_map_key(Name, Hide);
+       (#{id := Id}) -> is_map_key(Id, Hide)
+    end.
 
 %% bounding box of the meshes of the nodes Pred(Node) accepts, with the
 %% world matrices from node_matrices/3

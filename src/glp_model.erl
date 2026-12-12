@@ -112,7 +112,7 @@ triangles(#{gpu := Gpu}) ->
 bbox(#{bbox := B}) -> B.
 
 %% bounding box without the hidden nodes
-bbox(Model, []) -> bbox(Model);
+bbox(Model, Hide) when Hide =:= []; Hide =:= #{} -> bbox(Model);
 bbox(#{scene := S}, Hide) -> glp_scene:bbox(S, Hide).
 
 free(Model = #{gpu := Gpu}) ->
@@ -206,7 +206,7 @@ draws(#{scene := Scene, gpu := Gpu}, Opts) ->
     {Start, _} = glp_scene:frames(Scene),
     Frame = maps:get(frame, Opts, Start),
     Override = override_fun(maps:get(override, Opts, #{})),
-    Hide = maps:get(hide, Opts, []),
+    Hidden = glp_scene:hidden_fun(maps:get(hide, Opts, [])),
     Worlds = glp_scene:node_matrices(Scene, Frame, Override),
     Pre = maps:get(world, Opts, #{}),
     [{Node, D, MM}
@@ -215,7 +215,7 @@ draws(#{scene := Scene, gpu := Gpu}, Opts) ->
                       {ok, M} -> glp_mat:mul(M, World0);
                       error -> World0
                   end],
-        not lists:member(maps:get(name, Node), Hide),
+        not Hidden(Node),
         {ok, Ds} <- [maps:find(maps:get(mesh, Node, none), Gpu)],
         MM <- [case maps:find(post, Node) of
                    {ok, Post} -> glp_mat:mul(World, Post);

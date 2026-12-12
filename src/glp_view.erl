@@ -65,12 +65,15 @@ help() ->
       "       x y z  part axis (pivot: its centre)   A  axis: thinnest side~n"
       "       P  pivot := selected node's centre     G  no axis (a group)~n"
       "       +  new action    E  edit action        Enter  run/stop action~n"
+      "       Del  hide the node (or the set)   Shift+Del  show it again~n"
+      "       H  show hidden nodes on/off (they stay hidden in the rig)~n"
       "       1..9  run/stop action   0  stop all   L  list   S  save .rig~n"
       "edit   type, Backspace, Enter done, Esc cancel; action: Name = [Step, ...]~n"
       "shell  Pid = glp_view:start(File), glp_view:rig(Pid, Cmd): list | save~n"
       "       | {rename, P, New} | {parent, P, Q | none} | {axis, P, {X,Y,Z} | none}~n"
       "       | {pivot, P, {X,Y,Z}} | {action, Name, Steps} | {delete_action, Name}~n"
-      "       | {delete, P} | {run, Action} | stop~n").
+      "       | {delete, P} | {run, Action} | stop~n"
+      "       | {hide, Node} | {unhide, Node} | show_hidden  (Node: id or alias)~n").
 
 %% the viewer in a process of its own, for glp_view:rig/2 from the shell
 start(File) -> start(File, #{}).
@@ -256,8 +259,10 @@ open(File, S) ->
                     ix => glp_ident:index(glp_model:scene(Model)),
                     rig => Rig, rig_dirty => false, fold => #{},
                     rig_run => glp_rig:run(), set => [], part => none, act => none,
+                    show_hidden => maps:get(show_hidden, S, false),
                     hide => maps:get(hide, maps:get(opts, S), [])}),
             [io:format("  unresolved in the rig: ~p~n", [U]) || U <- maps:get(unres, S1)],
+            [io:format("  unresolved hidden: ~p~n", [U]) || U <- maps:get(hid_unres, S1)],
             {ok, frame_model(S1)};
         Error ->
             io:format("~s: ~p~n", [File, Error]),
@@ -315,8 +320,13 @@ frame_model(S = #{model := Model}) ->
     S#{bbox => Box, center => C, radius => R,
        grid_cmds => grid_cmds(C, R, Z0), box_cmds => box_cmds(Box)}.
 
-hidden(#{solo := none, hide := Hide}) -> Hide;
-hidden(#{solo := Name, objects := Objects}) -> [N || N <- Objects, N =/= Name].
+hidden(S = #{solo := none, hide := Hide}) -> maps:merge(maps:from_keys(Hide, true), hid(S));
+hidden(S = #{solo := Name, objects := Objects}) ->
+    maps:merge(maps:from_keys([N || N <- Objects, N =/= Name], true), hid(S)).
+
+%% the rig's hidden nodes, unless they are shown for now
+hid(#{show_hidden := true}) -> #{};
+hid(S) -> maps:get(hid, S, #{}).
 
 solo(S = #{objects := []}, _) -> S;
 solo(S = #{solo := Cur, objects := Objects}, Step) ->
@@ -527,6 +537,10 @@ key($E, S = #{act := A, rig := R}) when A =/= none ->
 key(13, S = #{act := A, rig := R, rig_run := Run, t := T}) when A =/= none ->
     S#{rig_run => glp_rig:toggle(Run, R, A, T)};
 key($L, S = #{rig := R}) -> glp_rig:print(R), S;
+key(K, S) when K =:= delete; K =:= 8 -> hide_sel(S);
+key($H, S = #{show_hidden := Sh}) ->
+    io:format("hidden nodes ~s~n", [case Sh of true -> "hidden"; false -> "shown"end]),
+    S#{show_hidden => not Sh};
 key($S, S = #{rig := R}) ->
     case glp_rig:save(R) of
         {ok, _} -> io:format("saved ~s~n", [maps:get(file, R)]), S#{rig_dirty => false};
@@ -588,8 +602,43 @@ resolve_rig(S = #{rig := R, ix := Ix}) ->
     Scene = scene_of(S),
     {Map, Unres, Fuzzy} = glp_rig:resolve(R, Scene, Ix),
     Run = maps:get(rig_run, S, glp_rig:run()),
+    {Hid, HidRoots, HidBad} = glp_rig:hidden_nodes(R, Scene, Ix),
     S#{rig_map => Map, unres => Unres, fuzzy => Fuzzy,
+       hid => Hid, hid_roots => [Id || {_, Id} <- HidRoots], hid_unres => HidBad,
        rig_run => glp_rig:set_radii(Run, glp_rig:radii(R, Scene, Map))}.
+
+%% Del: hide the set, else the selected node; Shift+Del shows them again
+hide_sel(S = #{set := Set, sel := Sel, mods := M}) ->
+    Ids = case Set of [] -> [Sel || Sel =/= none]; _ -> Set end,
+    case maps:get(shift, M, false) of
+        true -> unhide_ids(S, Ids);
+        false -> hide_ids(S, Ids)
+    end.
+
+hide_ids(S, []) -> S;
+hide_ids(S, Ids) ->
+    io:format("hidden: ~w node(s)~n", [length(Ids)]),
+    S1 = rig_set(S, fun(R) -> lists:foldl(fun(Id, R1) -> glp_rig:hide(R1, entry(S, Id)) end,
+                                          R, Ids) end),
+    S1#{set => []}.
+
+%% show the nodes again: what hides them, themselves or a node above
+unhide_ids(S, []) -> S;
+unhide_ids(S = #{hid_roots := Roots}, Ids) ->
+    Scene = scene_of(S),
+    Above = lists:usort([A || Id <- Ids, A <- [Id | ancestors(Scene, Id)],
+                              lists:member(A, Roots)]),
+    io:format("shown: ~w node(s)~n", [length(Above)]),
+    rig_set(S, fun(R) -> lists:foldl(fun(A, R1) -> glp_rig:unhide(R1, entry(S, A)) end,
+                                     R, Above) end).
+
+%% a node named by its id or by an alias
+node_id(_S, Id) when is_integer(Id) -> Id;
+node_id(#{rig := R, ix := Ix}, Name) ->
+    case glp_ident:resolve(glp_rig:deref(R, Name), Ix) of
+        {_, Id} -> Id;
+        error -> none
+    end.
 
 %% how a part names a node: its alias, else its ref
 entry(#{ix := Ix, rig := R}, Id) ->
@@ -714,6 +763,11 @@ rig_cmd({delete, J}, S = #{part := Cur}) ->
     S1#{part => case Cur of J -> none; _ -> Cur end};
 rig_cmd({action, Name, Steps}, S) ->
     rig_set(S, fun(R) -> glp_rig:set_action(R, Name, Steps) end);
+rig_cmd({hide, N}, S) ->
+    case node_id(S, N) of none -> S; Id -> hide_ids(S, [Id]) end;
+rig_cmd({unhide, N}, S) ->
+    case node_id(S, N) of none -> S; Id -> unhide_ids(S, [Id]) end;
+rig_cmd(show_hidden, S) -> key($H, S);
 rig_cmd({delete_action, Name}, S) ->
     rig_set(S, fun(R) -> glp_rig:delete_action(R, Name) end);
 rig_cmd({run, A}, S = #{rig := R, rig_run := Run, t := T}) ->
@@ -867,7 +921,7 @@ outline_out({drop, {part, P}, {head, rig}}, S) -> set_parent(S, P, none);
 outline_out({drop, {node, Id}, {part, P}}, S) ->
     E = entry(S, Id),
     rig_set(S, fun(R) -> glp_rig:set_part(R, P, fun(Pt = #{nodes := Ns}) ->
-                                                       Pt#{nodes => Ns -- [E] ++ [E]}
+                                                       Pt#{nodes => (Ns -- [E]) ++ [E]}
                                                end) end);
 outline_out({drop, {entry, P, E}, none}, S) ->
     rig_set(S, fun(R) -> glp_rig:set_part(R, P, fun(Pt = #{nodes := Ns}) ->
@@ -930,12 +984,20 @@ node_rows(S = #{fold := F, rig_map := Map, ix := Ix, rig := R}, Id, D, Kids, Own
                _ -> maps:get({node, Id}, F, case D of 1 -> open; _ -> closed end)
            end,
     Alias = glp_rig:alias_of(R, Ref),
-    Text = [[["\"", Alias, "\"  "] || Alias =/= none],
+    Hidden = maps:is_key(Id, maps:get(hid, S, #{})),
+    Text = [[case lists:member(Id, maps:get(hid_roots, S, [])) of
+                 true -> "x ";
+                 false -> "- "
+             end || Hidden],
+            [["\"", Alias, "\"  "] || Alias =/= none],
             glp_ident:label(maps:get(name, Node), Ref),
             case Ref of {_, _, _, T} -> io_lib:format("  ~w", [T]); _ -> "" end,
             [io_lib:format("  [~p]", [Own]) || Own =/= none, Own =/= Owner]],
     Row = #{key => {node, Id}, depth => D, fold => Fold, text => Text,
-            mark => node_mark(S, Id, Own)},
+            mark => case node_mark(S, Id, Own) of
+                        none when Hidden -> dim;
+                        M -> M
+                    end},
     [Row | case Fold of
                open -> lists:append([node_rows(S, C, D + 1, Kids, Own) || C <- Cs]);
                _ -> []
@@ -955,7 +1017,9 @@ rig_rows(S = #{rig := R, fold := F, rig_dirty := Dirty}) ->
     Roots = [P || P <- Parts, not lists:member(maps:get(parent, glp_rig:part(R, P)), Parts)],
     [#{key => {head, rig}, depth => 0, mark => head, fold => Head,
        text => ["Rig  ", filename:basename(maps:get(file, R)), [" *" || Dirty],
-                io_lib:format("   ~w parts", [length(Parts)])]}
+                io_lib:format("   ~w parts", [length(Parts)]),
+                [io_lib:format("   ~w hidden", [length(Hs)]) || Hs <- [glp_rig:hidden(R)], Hs =/= []],
+                [" (shown)" || maps:get(show_hidden, S, false), glp_rig:hidden(R) =/= []]]}
      | case Head of
            open -> lists:append([part_rows(S, P, 1) || P <- Roots]);
            closed -> []
