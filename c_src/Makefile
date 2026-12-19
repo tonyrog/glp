@@ -22,26 +22,43 @@ OBJ = o
 NIF = ../priv/glp_nif.so
 endif
 
+# macOS: OpenGL.framework is loaded with dlopen (as libGL), CGL and
+# Cocoa are linked (glp_macos.m, the views and windows of the main
+# thread).  A bundle, the VM's symbols are found when it is loaded.
+ifeq ($(OS), Darwin)
+ifneq ($(TARGET), win32)
+MACOS = 1
+endif
+endif
+
 # libGL and libX11 are loaded with dlopen, only headers are needed here.
 # GL headers from include/ (the ones the generated files are made from,
 # see gen_src/README.md), X11 from the system
 CFLAGS+=-Iinclude
 CFLAGS+=-std=gnu99 -Wall -Wextra -Wno-unused-parameter -O2 -fPIC
 LDFLAGS+=-shared
-ifneq ($(TARGET), win32)
+ifdef MACOS
+CFLAGS += -DGL_SILENCE_DEPRECATION
+LDFLAGS = -bundle -undefined dynamic_lookup
+LIBS = -framework Cocoa -framework OpenGL
+OBJS = glp_nif.o glp_macos.o
+else ifneq ($(TARGET), win32)
 LIBS = -ldl -lpthread
 OBJS = glp_nif.o glp_native.o
 endif
 
 all: $(NIF)
 
-glp_nif.$(OBJ): glp_native.h glp_wgl.h glp_ops.h glp_ops_gl.h glp_gl_funcs.h glp_pname.h glp_pget_gl.h glp_enc.i glp_fast.h
+glp_nif.$(OBJ): glp_native.h glp_wgl.h glp_cgl.h glp_macos.h glp_ops.h glp_ops_gl.h glp_gl_funcs.h glp_pname.h glp_pget_gl.h glp_enc.i glp_fast.h
 
 $(NIF): $(OBJS)
 	$(CC) $(LDFLAGS) $(OBJS) $(LIBS) -o $@
 
 %.o:	%.c
 	$(CC) $(CFLAGS) -c $<
+
+%.o:	%.m
+	$(CC) $(CFLAGS) -fno-objc-arc -Wno-deprecated-declarations -c $<
 
 %.o.win32: %.c
 	$(CC) $(CFLAGS) -c $< -o $@

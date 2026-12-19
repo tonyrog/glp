@@ -70,6 +70,11 @@ priv_dir() ->
 %%       auto (default): egl for hidden contexts when libEGL is there,
 %%       needs no window system (no X, no Wayland: EGL surfaceless),
 %%       else glx; glx: X11 (own or epx window, or hidden X window)
+%%   profile => legacy | core    macOS only: GL 2.1 with the fixed
+%%       function pipeline (default), or GL 4.1 core
+%% macOS: CGL.  A hidden context needs nothing else; an own window or
+%% someone's view (wx, epx) is made by the main thread, so wx or epx
+%% must have it (running Cocoa's event loop), else {error, Reason}.
 %% Events from an own window ({glp_event, Tag, Event}) go to the caller:
 %%   {resize,W,H} | expose | close | {key,KeySym,Name} | {button,B,X,Y}
 %% and, for every context, destroyed when the GL thread has finished.
@@ -85,11 +90,14 @@ create_context(Opts) when is_map(Opts) ->
 %% wl_surface (wayland, same process and connection as epx)
 %% a wx window (wxGTK): GLX on its X window; on wayland EGL on a
 %% subsurface of our own on wx's surface (move it with moveSurface/2)
+%% a wx window (wxOSX): CGL on a view of our own over its NSView
 window_opts(W) when is_integer(W); is_binary(W) -> #{window => window_id(W)};
 window_opts(WxWin) when element(1, WxWin) =:= wx_ref ->
     case native_window(WxWin) of
         {x11, Xid, _W, _H} ->
             #{window => Xid};
+        {cocoa, View, _W, _H} ->
+            #{window => View};
         {wayland, Dpy, Surf, X, Y, W, H, Scale} ->
             #{wayland_sub => {Dpy, Surf, X, Y, Scale},
               width => max(W, 1), height => max(H, 1)};
@@ -121,6 +129,7 @@ create_context_(_Opts) -> ?nif_stub.
 
 %% the native window of a wx window (wxGTK) or of a GtkWidget pointer:
 %%   {x11, Xid, W, H}
+%% | {cocoa, NSView, W, H}                  (macOS, W and H in points)
 %% | {wayland, Display, ParentSurface, X, Y, W, H, Scale}
 %%     X, Y: the widget in the toplevel surface's coordinates
 %% | {error, Reason}

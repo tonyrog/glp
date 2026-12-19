@@ -20,10 +20,26 @@
 #include <stdint.h>
 #include <time.h>
 #include <errno.h>
+/* three window system sides: _WIN32 (WGL, glp_wgl.h), __APPLE__ (CGL and
+   Cocoa, glp_cgl.h and glp_macos.m) and GLP_X11 (the rest: X11/GLX,
+   EGL and wayland) */
+#if !defined(_WIN32) && !defined(__APPLE__)
+#define GLP_X11 1
+#endif
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
+#include <GL/gl.h>
+#include <GL/glext.h>
+#elif defined(__APPLE__)
+/* the Khronos headers of include/, as on the others: CGL is declared
+   in glp_cgl.h, so no OpenGL.framework header is mixed in */
+#include <dlfcn.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <pthread.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
 #else
@@ -60,7 +76,7 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
 /* dynamically loaded functions                                        */
 /* ------------------------------------------------------------------ */
 
-#ifndef _WIN32
+#ifdef GLP_X11
 #define X11_FUNCS							\
     XF(Display*, XOpenDisplay, (const char*))				\
     XF(int, XCloseDisplay, (Display*))					\
@@ -119,7 +135,7 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
     XF(void*, wl_egl_window_create, (void*,int,int))			\
     XF(void, wl_egl_window_destroy, (void*))				\
     XF(void, wl_egl_window_resize, (void*,int,int,int,int))
-#endif /* !_WIN32 */
+#endif /* GLP_X11 */
 
 #define GL_FUNCS							\
     GF(void, glClearColor, (GLclampf,GLclampf,GLclampf,GLclampf))	\
@@ -206,7 +222,7 @@ enum { PLATFORM_AUTO = 0, PLATFORM_GLX, PLATFORM_EGL };
 /* the rest of the GL API, generated: make -C gen_src gl */
 #include "glp_gl_funcs.h"
 
-#ifndef _WIN32
+#ifdef GLP_X11
 #define XF(r,n,a) static r (*xf_##n) a = NULL;
 X11_FUNCS
 GLX_FUNCS
@@ -221,7 +237,7 @@ static void* fp_none = (void*) &fp_none;   /* "always loaded" */
 
 typedef struct { const char* name; void** fp; } fentry_t;
 
-#ifndef _WIN32
+#ifdef GLP_X11
 static fentry_t x11_tab[] = {
 #define XF(r,n,a) { #n, (void**) &xf_##n },
     X11_FUNCS
@@ -257,7 +273,7 @@ static char  dl_error[256] = "";
 /* one EGL display for all EGL contexts, initialised on first use, never
    terminated (eglTerminate would pull it from under other contexts) */
 static ErlNifMutex* egl_mtx;
-#ifndef _WIN32
+#ifdef GLP_X11
 static void* wlegl_handle = NULL;
 static char  egl_error[256] = "";
 static EGLDisplay egl_dpy = EGL_NO_DISPLAY;
@@ -314,7 +330,8 @@ typedef struct ctx {
 #ifdef _WIN32
     HANDLE     wake;         /* event object, wakes the GL thread */
 #else
-    int        efd;          /* eventfd, wakes the GL thread */
+    int        efd;          /* eventfd (macOS: pipe), wakes the GL thread */
+    int        efd_w;        /* its writing end: efd, or the pipe's */
 #endif
     int        refc;         /* handle + GL thread */
     int        quit;
@@ -340,6 +357,10 @@ typedef struct ctx {
     HWND       hwnd;
     HDC        hdc;
     HGLRC      hglrc;
+#elif defined(__APPLE__)
+    void*      cgl;          /* CGLContextObj, current in the GL thread */
+    struct glp_mac* mac;     /* the Cocoa side: view, window, NSOpenGLContext */
+    int        profile;      /* 0 legacy (GL 2.1), 1 core (GL 4.1) */
 #else
     Display*   dpy;
     Window     win;
@@ -354,7 +375,7 @@ typedef struct ctx {
     void*      wl_parent;   /* wayland_sub: another toolkit's surface, */
     glp_wlsub_t* wl_sub;    /* ... and our subsurface on it */
     int        sub_x, sub_y, scale;
-#ifndef _WIN32
+#ifdef GLP_X11
     EGLDisplay edpy;
     EGLContext ectx;
     EGLSurface esurf;       /* pbuffer, when not surfaceless */
@@ -404,7 +425,8 @@ static ErlNifResourceType* data_rt;
     A(glp_error) A(glp_event) A(resize) A(close) A(key) A(button) \
     A(expose) A(visible) A(window) A(width) A(height) A(title) A(debug) A(tag) \
     A(swap_interval) A(display) A(float) A(double) A(byte) A(ubyte) \
-    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed) A(platform) A(egl) A(glx) A(auto) A(wayland) A(wayland_sub)
+    A(short) A(ushort) A(int) A(uint) A(gl) A(x11) A(missing) A(glp) A(glp_frame) A(wait) A(glp_closed) A(destroyed) A(platform) A(egl) A(glx) A(auto) A(wayland) A(wayland_sub) \
+    A(cocoa) A(profile) A(core) A(legacy)
 
 #define A(x) static ERL_NIF_TERM atm_##x;
 ATOMS
@@ -469,7 +491,7 @@ static int op_lookup(ERL_NIF_TERM a)
 /* X error handling (shared with other X users in the VM, e.g. epx)    */
 /* ------------------------------------------------------------------ */
 static ErlNifMutex*  xerr_mtx;
-#ifndef _WIN32
+#ifdef GLP_X11
 static XErrorHandler xerr_prev = NULL;
 static int           xerr_installed = 0;
 static Display*      xerr_dpy[MAX_DISPLAYS];
@@ -720,12 +742,16 @@ static void ctx_release_waiters(ctx_t* c, int all)
 
 #ifdef _WIN32
 static void wgl_swap(ctx_t* c);
+#elif defined(__APPLE__)
+static void cgl_swap(ctx_t* c);
 #endif
 
 static void ctx_swap(ctx_t* c)
 {
 #ifdef _WIN32
     wgl_swap(c);
+#elif defined(__APPLE__)
+    cgl_swap(c);
 #else
     if (c->egl) {               /* hidden surfaceless: nothing to show */
 	if (c->esurf) xf_eglSwapBuffers(c->edpy, c->esurf);
@@ -746,7 +772,7 @@ static void ctx_resize(ctx_t* c, int w, int h)
     if (w <= 0 || h <= 0) return;
     c->width = w;
     c->height = h;
-#ifndef _WIN32
+#ifdef GLP_X11
     if (c->wl_ewin)
         xf_wl_egl_window_resize(c->wl_ewin, w * c->scale, h * c->scale, 0, 0);
 #endif
@@ -757,7 +783,7 @@ static void ctx_move(ctx_t* c, int x, int y)
 {
     c->sub_x = x;
     c->sub_y = y;
-#ifndef _WIN32
+#ifdef GLP_X11
     if (c->wl_sub) glp_wlsub_move(c->wl_sub, x, y);
 #endif
 }
@@ -883,6 +909,9 @@ static int ctx_fail(ctx_t* c, const char* msg)
 #ifdef _WIN32
 static void* ctx_main(void* arg);
 #include "glp_wgl.h"
+#elif defined(__APPLE__)
+static void* ctx_main(void* arg);
+#include "glp_cgl.h"
 #else
 static GLXFBConfig pick_config_for_visual(ctx_t* c, int scr, VisualID vid,
 					  GLXFBConfig** cfgs_out)
@@ -1262,7 +1291,7 @@ static void ctx_wait(ctx_t* c)
 	if (read(c->efd, &v, sizeof(v)) < 0) { /* ignore */ }
     }
 }
-#endif /* !_WIN32 */
+#endif /* GLP_X11 */
 
 static void* ctx_main(void* arg)
 {
@@ -1340,7 +1369,8 @@ static void* ctx_main(void* arg)
 static void ctx_wake(ctx_t* c)
 {
     uint64_t one = 1;
-    if (write(c->efd, &one, sizeof(one)) < 0) { /* counter full: awake */ }
+    /* eventfd: the counter, a pipe: bytes; full: awake anyway */
+    if (write(c->efd_w, &one, sizeof(one)) < 0) { /* awake */ }
 }
 #endif
 
@@ -1378,6 +1408,7 @@ static void ctx_free(ctx_t* c)
 #ifdef _WIN32
     if (c->wake) CloseHandle(c->wake);
 #else
+    if (c->efd_w >= 0 && c->efd_w != c->efd) close(c->efd_w);
     if (c->efd >= 0) close(c->efd);
 #endif
     if (c->tag_env) enif_free_env(c->tag_env);
@@ -2087,9 +2118,15 @@ static int start_thread(ctx_t* c)
     int r;
     pthread_attr_init(&attr);
     pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+#ifdef __APPLE__
+    r = pthread_create(&tid, &attr, cgl_thread, c);   /* names itself */
+#else
     r = pthread_create(&tid, &attr, ctx_main, c);
+#endif
     pthread_attr_destroy(&attr);
+#ifndef __APPLE__
     if (r == 0) pthread_setname_np(tid, "glp_ctx");
+#endif
     return r;
 }
 #endif
@@ -2121,8 +2158,21 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     c->tail = &c->head;
 #ifdef _WIN32
     c->wake = CreateEventA(NULL, FALSE, FALSE, NULL);    /* auto reset */
+#elif defined(__APPLE__)
+    c->efd = c->efd_w = -1;
+    {
+	int fds[2], i;
+	if (pipe(fds) == 0) {
+	    for (i = 0; i < 2; i++) {
+		fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+		fcntl(fds[i], F_SETFL, O_NONBLOCK);
+	    }
+	    c->efd = fds[0];
+	    c->efd_w = fds[1];
+	}
+    }
 #else
-    c->efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    c->efd = c->efd_w = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 #endif
     c->width = 640;
     c->height = 480;
@@ -2190,6 +2240,19 @@ static ERL_NIF_TERM nif_create_context(ErlNifEnv* env, int argc,
     if (!bad && (c->wl_surface || c->platform == PLATFORM_EGL ||
 		 c->platform == PLATFORM_GLX))
 	why = "Windows: WGL only (no egl, glx or wayland)";
+#elif defined(__APPLE__)
+    /* CGL only: a hidden context (no window system, no main thread),
+       an own window or someone's NSView/NSWindow (wx, epx); windows and
+       views are made by the main thread, which must run a Cocoa run
+       loop (as it does when wx or epx has it) */
+    c->egl = 0;
+    if (enif_get_map_value(env, m, ATOM(profile), &t)) {
+	if (t == ATOM(core)) c->profile = 1;
+	else if (t != ATOM(legacy)) bad = 1;
+    }
+    if (!bad && (c->wl_surface || c->platform == PLATFORM_EGL ||
+		 c->platform == PLATFORM_GLX))
+	why = "macOS: CGL only (no egl, glx or wayland)";
 #else
     /* auto: EGL for a wayland surface and for hidden contexts (no window
        system needed), else GLX */
@@ -2454,6 +2517,17 @@ static ERL_NIF_TERM nif_native_window(ErlNifEnv* env, int argc,
 			    enif_make_uint64(env, w),
 			    enif_make_int(env, r.right),
 			    enif_make_int(env, r.bottom));
+#elif defined(__APPLE__)
+    int vw, vh;
+    char err[128];
+    (void) argc;
+    /* wxOSX: getHandle is the window's NSView */
+    if (!enif_get_uint64(env, argv[0], &w)) return enif_make_badarg(env);
+    if (glp_mac_view_size((void*) (uintptr_t) w, &vw, &vh,
+			  err, sizeof(err)) < 0)
+	return enif_make_tuple2(env, ATOM(error), make_cstr(env, err));
+    return enif_make_tuple4(env, ATOM(cocoa), enif_make_uint64(env, w),
+			    enif_make_int(env, vw), enif_make_int(env, vh));
 #else
     glp_native_t n;
     char err[128];
@@ -2507,7 +2581,7 @@ static ERL_NIF_TERM nif_info(ErlNifEnv* env, int argc, const ERL_NIF_TERM argv[]
 /* load                                                                */
 /* ------------------------------------------------------------------ */
 
-#ifndef _WIN32
+#ifdef GLP_X11
 static void* dl_open_first(const char** names)
 {
     void* h;
@@ -2633,7 +2707,7 @@ static ErlNifFunc nif_funcs[] = {
     { "data_size",      1, nif_data_size, 0 },
     { "data_to_binary", 1, nif_data_to_binary, 0 },
     { "info",           0, nif_info, 0 },
-    { "native_window_", 1, nif_native_window, 0 },
+    { "native_window_", 1, nif_native_window, ERL_NIF_DIRTY_JOB_IO_BOUND },
     { "bench_nop",      4, nif_bench_nop, 0 },
     { "bench_stream",   4, nif_bench_stream, 0 },
     { "bench_res",      4, nif_bench_res, 0 },
