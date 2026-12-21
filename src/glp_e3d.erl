@@ -16,9 +16,26 @@
 
 -export([load/1, scene/1, to_scene/1]).
 
--include_lib("wings/e3d/e3d.hrl").
+-include("e3d/e3d.hrl").
+
+maybe_set_code_path() ->
+    case code:is_loaded(e3d_obj) of
+	false ->
+	    OnPath = lists:any(fun(X) -> X end, 
+			       [lists:suffix("glp/ebin/e3d", P)||
+				   P <- code:get_path()]),
+	    if OnPath ->
+		    ok;
+	       true ->
+		    Dir = filename:join([code:lib_dir(glp),"ebin","e3d"]),
+		    code:add_path(Dir)
+	    end;
+	true ->
+	    ok
+    end.
 
 load(Filename) ->
+    maybe_set_code_path(),
     try
         case string:lowercase(filename:extension(Filename)) of
             ".bzw" -> e3d_bzw:import(Filename);

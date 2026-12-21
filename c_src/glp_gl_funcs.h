@@ -32,6 +32,7 @@
     GF(void, glBindVertexArray, (GLuint)) \
     GF(void, glBindVertexBuffer, (GLuint,GLuint,GLintptr,GLsizei)) \
     GF(void, glBindVertexBuffers, (GLuint,GLsizei,const GLuint*,const GLintptr*,const GLsizei*)) \
+    GF(void, glBitmap, (GLsizei,GLsizei,GLfloat,GLfloat,GLfloat,GLfloat,const GLubyte*)) \
     GF(void, glBlendBarrierKHR, (void)) \
     GF(void, glBlendColor, (GLclampf,GLclampf,GLclampf,GLclampf)) \
     GF(void, glBlendEquation, (GLenum)) \
@@ -43,9 +44,12 @@
     GF(void, glBlendFunci, (GLuint,GLenum,GLenum)) \
     GF(void, glBlitFramebuffer, (GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLint,GLbitfield,GLenum)) \
     GF(void, glBufferPageCommitmentARB, (GLenum,GLintptr,GLsizeiptr,GLboolean)) \
+    GF(void, glBufferStorage, (GLenum,GLsizeiptr,const void*,GLbitfield)) \
     GF(void, glCallLists, (GLsizei,GLenum,const GLuint*)) \
     GF(void, glClampColor, (GLenum,GLenum)) \
     GF(void, glClearAccum, (GLfloat,GLfloat,GLfloat,GLfloat)) \
+    GF(void, glClearBufferData, (GLenum,GLenum,GLenum,GLenum,const void*)) \
+    GF(void, glClearBufferSubData, (GLenum,GLenum,GLintptr,GLsizeiptr,GLenum,GLenum,const void*)) \
     GF(void, glClearBufferfi, (GLenum,GLint,GLfloat,GLint)) \
     GF(void, glClearBufferfv, (GLenum,GLint,const GLfloat*)) \
     GF(void, glClearBufferiv, (GLenum,GLint,const GLint*)) \
@@ -53,6 +57,8 @@
     GF(void, glClearDepthf, (GLfloat)) \
     GF(void, glClearIndex, (GLfloat)) \
     GF(void, glClearStencil, (GLint)) \
+    GF(void, glClearTexImage, (GLuint,GLint,GLenum,GLenum,const void*)) \
+    GF(void, glClearTexSubImage, (GLuint,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLenum,const void*)) \
     GF(void, glClientActiveTexture, (GLenum)) \
     GF(GLenum, glClientWaitSync, (GLsync,GLbitfield,GLuint64)) \
     GF(void, glClipControl, (GLenum,GLenum)) \
@@ -73,11 +79,24 @@
     GF(void, glColor4us, (GLushort,GLushort,GLushort,GLushort)) \
     GF(void, glColorMask, (GLboolean,GLboolean,GLboolean,GLboolean)) \
     GF(void, glColorMaski, (GLuint,GLboolean,GLboolean,GLboolean,GLboolean)) \
+    GF(void, glColorSubTable, (GLenum,GLsizei,GLsizei,GLenum,GLenum,const void*)) \
+    GF(void, glColorTable, (GLenum,GLenum,GLsizei,GLenum,GLenum,const void*)) \
     GF(void, glColorTableParameterfv, (GLenum,GLenum,const GLfloat*)) \
     GF(void, glColorTableParameteriv, (GLenum,GLenum,const GLint*)) \
     GF(void, glCompileShader, (GLuint)) \
     GF(void, glCompileShaderARB, (GLhandleARB)) \
     GF(void, glCompileShaderIncludeARB, (GLuint,GLsizei,const GLchar**,const GLint*)) \
+    GF(void, glCompressedTexImage1D, (GLenum,GLint,GLenum,GLsizei,GLint,GLsizei,const void*)) \
+    GF(void, glCompressedTexImage2D, (GLenum,GLint,GLenum,GLsizei,GLsizei,GLint,GLsizei,const void*)) \
+    GF(void, glCompressedTexImage3D, (GLenum,GLint,GLenum,GLsizei,GLsizei,GLsizei,GLint,GLsizei,const void*)) \
+    GF(void, glCompressedTexSubImage1D, (GLenum,GLint,GLint,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glCompressedTexSubImage2D, (GLenum,GLint,GLint,GLint,GLsizei,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glCompressedTexSubImage3D, (GLenum,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glCompressedTextureSubImage1D, (GLuint,GLint,GLint,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glCompressedTextureSubImage2D, (GLuint,GLint,GLint,GLint,GLsizei,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glCompressedTextureSubImage3D, (GLuint,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLsizei,const void*)) \
+    GF(void, glConvolutionFilter1D, (GLenum,GLenum,GLsizei,GLenum,GLenum,const void*)) \
+    GF(void, glConvolutionFilter2D, (GLenum,GLenum,GLsizei,GLsizei,GLenum,GLenum,const void*)) \
     GF(void, glConvolutionParameterf, (GLenum,GLenum,GLfloat)) \
     GF(void, glConvolutionParameterfv, (GLenum,GLenum,const GLfloat*)) \
     GF(void, glConvolutionParameteri, (GLenum,GLenum,GLint)) \
@@ -135,15 +154,26 @@
     GF(void, glDispatchCompute, (GLuint,GLuint,GLuint)) \
     GF(void, glDispatchComputeGroupSizeARB, (GLuint,GLuint,GLuint,GLuint,GLuint,GLuint)) \
     GF(void, glDispatchComputeIndirect, (GLintptr)) \
+    GF(void, glDrawArraysIndirect, (GLenum,const void*)) \
     GF(void, glDrawArraysInstanced, (GLenum,GLint,GLsizei,GLsizei)) \
     GF(void, glDrawArraysInstancedBaseInstance, (GLenum,GLint,GLsizei,GLsizei,GLuint)) \
     GF(void, glDrawBuffer, (GLenum)) \
     GF(void, glDrawBuffers, (GLsizei,const GLenum*)) \
+    GF(void, glDrawElementsBaseVertex, (GLenum,GLsizei,GLenum,const void*,GLint)) \
+    GF(void, glDrawElementsIndirect, (GLenum,GLenum,const void*)) \
+    GF(void, glDrawElementsInstanced, (GLenum,GLsizei,GLenum,const void*,GLsizei)) \
+    GF(void, glDrawElementsInstancedBaseInstance, (GLenum,GLsizei,GLenum,const void*,GLsizei,GLuint)) \
+    GF(void, glDrawElementsInstancedBaseVertex, (GLenum,GLsizei,GLenum,const void*,GLsizei,GLint)) \
+    GF(void, glDrawElementsInstancedBaseVertexBaseInstance, (GLenum,GLsizei,GLenum,const void*,GLsizei,GLint,GLuint)) \
+    GF(void, glDrawPixels, (GLsizei,GLsizei,GLenum,GLenum,const void*)) \
+    GF(void, glDrawRangeElements, (GLenum,GLuint,GLuint,GLsizei,GLenum,const void*)) \
+    GF(void, glDrawRangeElementsBaseVertex, (GLenum,GLuint,GLuint,GLsizei,GLenum,const void*,GLint)) \
     GF(void, glDrawTransformFeedback, (GLenum,GLuint)) \
     GF(void, glDrawTransformFeedbackInstanced, (GLenum,GLuint,GLsizei)) \
     GF(void, glDrawTransformFeedbackStream, (GLenum,GLuint,GLuint)) \
     GF(void, glDrawTransformFeedbackStreamInstanced, (GLenum,GLuint,GLuint,GLsizei)) \
     GF(void, glEdgeFlag, (GLboolean)) \
+    GF(void, glEdgeFlagPointer, (GLsizei,const void*)) \
     GF(void, glEnableVertexArrayAttrib, (GLuint,GLuint)) \
     GF(void, glEnableVertexAttribArray, (GLuint)) \
     GF(void, glEnablei, (GLenum,GLuint)) \
@@ -163,6 +193,7 @@
     GF(void, glFeedbackBuffer, (GLsizei,GLenum,GLfloat*)) \
     GF(void, glFlushMappedBufferRange, (GLenum,GLintptr,GLsizeiptr)) \
     GF(void, glFlushMappedNamedBufferRange, (GLuint,GLintptr,GLsizeiptr)) \
+    GF(void, glFogCoordPointer, (GLenum,GLsizei,const void*)) \
     GF(void, glFogCoordd, (GLdouble)) \
     GF(void, glFogCoordf, (GLfloat)) \
     GF(void, glFogf, (GLenum,GLfloat)) \
@@ -314,12 +345,14 @@
     GF(void, glGetVertexAttribiv, (GLuint,GLenum,GLint*)) \
     GF(void, glHistogram, (GLenum,GLsizei,GLenum,GLboolean)) \
     GF(void, glIndexMask, (GLuint)) \
+    GF(void, glIndexPointer, (GLenum,GLsizei,const void*)) \
     GF(void, glIndexd, (GLdouble)) \
     GF(void, glIndexf, (GLfloat)) \
     GF(void, glIndexi, (GLint)) \
     GF(void, glIndexs, (GLshort)) \
     GF(void, glIndexub, (GLubyte)) \
     GF(void, glInitNames, (void)) \
+    GF(void, glInterleavedArrays, (GLenum,GLsizei,const void*)) \
     GF(void, glInvalidateBufferData, (GLuint)) \
     GF(void, glInvalidateBufferSubData, (GLuint,GLintptr,GLsizeiptr)) \
     GF(void, glInvalidateFramebuffer, (GLenum,GLsizei,const GLenum*)) \
@@ -377,6 +410,8 @@
     GF(void, glMemoryBarrierByRegion, (GLbitfield)) \
     GF(void, glMinSampleShading, (GLfloat)) \
     GF(void, glMinmax, (GLenum,GLenum,GLboolean)) \
+    GF(void, glMultiDrawArraysIndirect, (GLenum,const void*,GLsizei,GLsizei)) \
+    GF(void, glMultiDrawArraysIndirectCount, (GLenum,const void*,GLintptr,GLsizei,GLsizei)) \
     GF(void, glMultiTexCoord1d, (GLenum,GLdouble)) \
     GF(void, glMultiTexCoord1f, (GLenum,GLfloat)) \
     GF(void, glMultiTexCoord1i, (GLenum,GLint)) \
@@ -397,6 +432,7 @@
     GF(void, glNormal3d, (GLdouble,GLdouble,GLdouble)) \
     GF(void, glNormal3i, (GLint,GLint,GLint)) \
     GF(void, glNormal3s, (GLshort,GLshort,GLshort)) \
+    GF(void, glObjectPtrLabel, (const void*,GLsizei,const GLchar*)) \
     GF(void, glPassThrough, (GLfloat)) \
     GF(void, glPatchParameterfv, (GLenum,const GLfloat*)) \
     GF(void, glPatchParameteri, (GLenum,GLint)) \
@@ -554,7 +590,9 @@
     GF(void, glSecondaryColor3ub, (GLubyte,GLubyte,GLubyte)) \
     GF(void, glSecondaryColor3ui, (GLuint,GLuint,GLuint)) \
     GF(void, glSecondaryColor3us, (GLushort,GLushort,GLushort)) \
+    GF(void, glSecondaryColorPointer, (GLint,GLenum,GLsizei,const void*)) \
     GF(void, glSelectBuffer, (GLsizei,GLuint*)) \
+    GF(void, glSeparableFilter2D, (GLenum,GLenum,GLsizei,GLsizei,GLenum,GLenum,const void*,const void*)) \
     GF(void, glShaderBinary, (GLsizei,const GLuint*,GLenum,const void*,GLsizei)) \
     GF(void, glShaderSource, (GLuint,GLsizei,const GLchar**,const GLint*)) \
     GF(void, glShaderSourceARB, (GLhandleARB,GLsizei,const GLchar**,const GLint*)) \
@@ -592,7 +630,9 @@
     GF(void, glTexGenfv, (GLenum,GLenum,const GLfloat*)) \
     GF(void, glTexGeni, (GLenum,GLenum,GLint)) \
     GF(void, glTexGeniv, (GLenum,GLenum,const GLint*)) \
+    GF(void, glTexImage1D, (GLenum,GLint,GLint,GLsizei,GLint,GLenum,GLenum,const void*)) \
     GF(void, glTexImage2DMultisample, (GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLboolean)) \
+    GF(void, glTexImage3D, (GLenum,GLint,GLint,GLsizei,GLsizei,GLsizei,GLint,GLenum,GLenum,const void*)) \
     GF(void, glTexImage3DMultisample, (GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLsizei,GLboolean)) \
     GF(void, glTexPageCommitmentARB, (GLenum,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLboolean)) \
     GF(void, glTexParameterIiv, (GLenum,GLenum,const GLint*)) \
@@ -605,6 +645,9 @@
     GF(void, glTexStorage2DMultisample, (GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLboolean)) \
     GF(void, glTexStorage3D, (GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLsizei)) \
     GF(void, glTexStorage3DMultisample, (GLenum,GLsizei,GLenum,GLsizei,GLsizei,GLsizei,GLboolean)) \
+    GF(void, glTexSubImage1D, (GLenum,GLint,GLint,GLsizei,GLenum,GLenum,const void*)) \
+    GF(void, glTexSubImage2D, (GLenum,GLint,GLint,GLint,GLsizei,GLsizei,GLenum,GLenum,const void*)) \
+    GF(void, glTexSubImage3D, (GLenum,GLint,GLint,GLint,GLint,GLsizei,GLsizei,GLsizei,GLenum,GLenum,const void*)) \
     GF(void, glTextureBarrier, (void)) \
     GF(void, glTextureBuffer, (GLuint,GLenum,GLuint)) \
     GF(void, glTextureBufferRange, (GLuint,GLenum,GLuint,GLintptr,GLsizeiptr)) \
@@ -735,11 +778,14 @@
     GF(void, glVertexAttribI4i, (GLuint,GLint,GLint,GLint,GLint)) \
     GF(void, glVertexAttribI4ui, (GLuint,GLuint,GLuint,GLuint,GLuint)) \
     GF(void, glVertexAttribIFormat, (GLuint,GLint,GLenum,GLuint)) \
+    GF(void, glVertexAttribIPointer, (GLuint,GLint,GLenum,GLsizei,const void*)) \
     GF(void, glVertexAttribL1d, (GLuint,GLdouble)) \
     GF(void, glVertexAttribL2d, (GLuint,GLdouble,GLdouble)) \
     GF(void, glVertexAttribL3d, (GLuint,GLdouble,GLdouble,GLdouble)) \
     GF(void, glVertexAttribL4d, (GLuint,GLdouble,GLdouble,GLdouble,GLdouble)) \
     GF(void, glVertexAttribLFormat, (GLuint,GLint,GLenum,GLuint)) \
+    GF(void, glVertexAttribLPointer, (GLuint,GLint,GLenum,GLsizei,const void*)) \
+    GF(void, glVertexAttribPointer, (GLuint,GLint,GLenum,GLboolean,GLsizei,const void*)) \
     GF(void, glVertexBindingDivisor, (GLuint,GLuint)) \
     GF(void, glVertexBlendARB, (GLint)) \
     GF(void, glViewportArrayv, (GLuint,GLsizei,const GLfloat*)) \

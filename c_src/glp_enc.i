@@ -1052,6 +1052,11 @@ static int enc_bindVertexBuffers(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM
     return emit(env, s, OP_bindVertexBuffers, argv);
 }
 
+static int enc_bitmap(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_bitmap, argv);
+}
+
 static int enc_blendBarrierKHR(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_blendBarrierKHR, 0);
@@ -1189,6 +1194,11 @@ static int enc_bufferPageCommitmentARB(ErlNifEnv* env, stream_t* s, const ERL_NI
     return 0;
 }
 
+static int enc_bufferStorage(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_bufferStorage, argv);
+}
+
 static int enc_callLists(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     return emit(env, s, OP_callLists, argv);
@@ -1216,6 +1226,16 @@ static int enc_clearAccum(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     if (!fast_get_float(env, argv[3], &a[3].f)) return 4;
     stream_commit(s, 4);
     return 0;
+}
+
+static int enc_clearBufferData(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_clearBufferData, argv);
+}
+
+static int enc_clearBufferSubData(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_clearBufferSubData, argv);
 }
 
 static int enc_clearBufferfi(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -1274,6 +1294,16 @@ static int enc_clearStencil(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* arg
     if (!fast_get_int64(env, argv[0], &a[0].i)) return 1;
     stream_commit(s, 1);
     return 0;
+}
+
+static int enc_clearTexImage(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_clearTexImage, argv);
+}
+
+static int enc_clearTexSubImage(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_clearTexSubImage, argv);
 }
 
 static int enc_clientActiveTexture(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -1509,6 +1539,16 @@ static int enc_colorMaski(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     return 0;
 }
 
+static int enc_colorSubTable(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_colorSubTable, argv);
+}
+
+static int enc_colorTable(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_colorTable, argv);
+}
+
 static int enc_colorTableParameterfv(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     return emit(env, s, OP_colorTableParameterfv, argv);
@@ -1542,6 +1582,61 @@ static int enc_compileShaderARB(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM*
 static int enc_compileShaderIncludeARB(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     return emit(env, s, OP_compileShaderIncludeARB, argv);
+}
+
+static int enc_compressedTexImage1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexImage1D, argv);
+}
+
+static int enc_compressedTexImage2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexImage2D, argv);
+}
+
+static int enc_compressedTexImage3D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexImage3D, argv);
+}
+
+static int enc_compressedTexSubImage1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexSubImage1D, argv);
+}
+
+static int enc_compressedTexSubImage2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexSubImage2D, argv);
+}
+
+static int enc_compressedTexSubImage3D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTexSubImage3D, argv);
+}
+
+static int enc_compressedTextureSubImage1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTextureSubImage1D, argv);
+}
+
+static int enc_compressedTextureSubImage2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTextureSubImage2D, argv);
+}
+
+static int enc_compressedTextureSubImage3D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_compressedTextureSubImage3D, argv);
+}
+
+static int enc_convolutionFilter1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_convolutionFilter1D, argv);
+}
+
+static int enc_convolutionFilter2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_convolutionFilter2D, argv);
 }
 
 static int enc_convolutionParameterf(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -2076,6 +2171,11 @@ static int enc_dispatchComputeIndirect(ErlNifEnv* env, stream_t* s, const ERL_NI
     return 0;
 }
 
+static int enc_drawArraysIndirect(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawArraysIndirect, argv);
+}
+
 static int enc_drawArraysInstanced(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_drawArraysInstanced, 4);
@@ -2116,6 +2216,51 @@ static int enc_drawBuffer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 static int enc_drawBuffers(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     return emit(env, s, OP_drawBuffers, argv);
+}
+
+static int enc_drawElementsBaseVertex(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsBaseVertex, argv);
+}
+
+static int enc_drawElementsIndirect(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsIndirect, argv);
+}
+
+static int enc_drawElementsInstancedBaseInstance(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsInstancedBaseInstance, argv);
+}
+
+static int enc_drawElementsInstancedBaseVertexBaseInstance(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsInstancedBaseVertexBaseInstance, argv);
+}
+
+static int enc_drawElementsInstancedBaseVertex(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsInstancedBaseVertex, argv);
+}
+
+static int enc_drawElementsInstanced(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawElementsInstanced, argv);
+}
+
+static int enc_drawPixels(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawPixels, argv);
+}
+
+static int enc_drawRangeElementsBaseVertex(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawRangeElementsBaseVertex, argv);
+}
+
+static int enc_drawRangeElements(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_drawRangeElements, argv);
 }
 
 static int enc_drawTransformFeedback(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -2174,6 +2319,11 @@ static int enc_edgeFlag(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     if (!dec_uint(env, argv[0], &a[0].u)) return 1;
     stream_commit(s, 1);
     return 0;
+}
+
+static int enc_edgeFlagPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_edgeFlagPointer, argv);
 }
 
 static int enc_enableVertexArrayAttrib(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -2372,6 +2522,11 @@ static int enc_flushMappedNamedBufferRange(ErlNifEnv* env, stream_t* s, const ER
     if (!fast_get_int64(env, argv[2], &a[2].i)) return 3;
     stream_commit(s, 3);
     return 0;
+}
+
+static int enc_fogCoordPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_fogCoordPointer, argv);
 }
 
 static int enc_fogCoordd(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -3258,6 +3413,11 @@ static int enc_indexMask(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     return 0;
 }
 
+static int enc_indexPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_indexPointer, argv);
+}
+
 static int enc_indexd(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_indexd, 1);
@@ -3315,6 +3475,11 @@ static int enc_initNames(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     if (a == NULL) return -2;
     stream_commit(s, 0);
     return 0;
+}
+
+static int enc_interleavedArrays(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_interleavedArrays, argv);
 }
 
 static int enc_invalidateBufferData(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -3783,6 +3948,16 @@ static int enc_minmax(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     return 0;
 }
 
+static int enc_multiDrawArraysIndirect(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_multiDrawArraysIndirect, argv);
+}
+
+static int enc_multiDrawArraysIndirectCount(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_multiDrawArraysIndirectCount, argv);
+}
+
 static int enc_multiTexCoord1d(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_multiTexCoord1d, 2);
@@ -4029,6 +4204,11 @@ static int enc_normal3s(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     if (!fast_get_int64(env, argv[2], &a[2].i)) return 3;
     stream_commit(s, 3);
     return 0;
+}
+
+static int enc_objectPtrLabel(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_objectPtrLabel, argv);
 }
 
 static int enc_passThrough(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -5457,9 +5637,19 @@ static int enc_secondaryColor3us(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM
     return 0;
 }
 
+static int enc_secondaryColorPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_secondaryColorPointer, argv);
+}
+
 static int enc_selectBuffer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     return emit(env, s, OP_selectBuffer, argv);
+}
+
+static int enc_separableFilter2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_separableFilter2D, argv);
 }
 
 static int enc_shaderBinary(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -5844,6 +6034,11 @@ static int enc_texGeniv(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
     return emit(env, s, OP_texGeniv, argv);
 }
 
+static int enc_texImage1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_texImage1D, argv);
+}
+
 static int enc_texImage2DMultisample(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_texImage2DMultisample, 6);
@@ -5857,6 +6052,11 @@ static int enc_texImage2DMultisample(ErlNifEnv* env, stream_t* s, const ERL_NIF_
     if (!dec_uint(env, argv[5], &a[5].u)) return 6;
     stream_commit(s, 6);
     return 0;
+}
+
+static int enc_texImage3D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_texImage3D, argv);
 }
 
 static int enc_texImage3DMultisample(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -5996,6 +6196,21 @@ static int enc_texStorage3DMultisample(ErlNifEnv* env, stream_t* s, const ERL_NI
     if (!dec_uint(env, argv[6], &a[6].u)) return 7;
     stream_commit(s, 7);
     return 0;
+}
+
+static int enc_texSubImage1D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_texSubImage1D, argv);
+}
+
+static int enc_texSubImage2D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_texSubImage2D, argv);
+}
+
+static int enc_texSubImage3D(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_texSubImage3D, argv);
 }
 
 static int enc_textureBarrier(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -7244,6 +7459,11 @@ static int enc_vertexAttribIFormat(ErlNifEnv* env, stream_t* s, const ERL_NIF_TE
     return 0;
 }
 
+static int enc_vertexAttribIPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_vertexAttribIPointer, argv);
+}
+
 static int enc_vertexAttribL1d(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
 {
     slot_t* a = stream_op(s, OP_vertexAttribL1d, 2);
@@ -7305,6 +7525,16 @@ static int enc_vertexAttribLFormat(ErlNifEnv* env, stream_t* s, const ERL_NIF_TE
     if (!dec_uint(env, argv[3], &a[3].u)) return 4;
     stream_commit(s, 4);
     return 0;
+}
+
+static int enc_vertexAttribLPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_vertexAttribLPointer, argv);
+}
+
+static int enc_vertexAttribPointer(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
+{
+    return emit(env, s, OP_vertexAttribPointer, argv);
 }
 
 static int enc_vertexBindingDivisor(ErlNifEnv* env, stream_t* s, const ERL_NIF_TERM* argv)
@@ -7595,6 +7825,7 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_bindVertexArray,
     enc_bindVertexBuffer,
     enc_bindVertexBuffers,
+    enc_bitmap,
     enc_blendBarrierKHR,
     enc_blendColor,
     enc_blendEquation,
@@ -7606,9 +7837,12 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_blendFunci,
     enc_blitFramebuffer,
     enc_bufferPageCommitmentARB,
+    enc_bufferStorage,
     enc_callLists,
     enc_clampColor,
     enc_clearAccum,
+    enc_clearBufferData,
+    enc_clearBufferSubData,
     enc_clearBufferfi,
     enc_clearBufferfv,
     enc_clearBufferiv,
@@ -7616,6 +7850,8 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_clearDepthf,
     enc_clearIndex,
     enc_clearStencil,
+    enc_clearTexImage,
+    enc_clearTexSubImage,
     enc_clientActiveTexture,
     enc_clientWaitSync,
     enc_clipControl,
@@ -7636,11 +7872,24 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_color4us,
     enc_colorMask,
     enc_colorMaski,
+    enc_colorSubTable,
+    enc_colorTable,
     enc_colorTableParameterfv,
     enc_colorTableParameteriv,
     enc_compileShader,
     enc_compileShaderARB,
     enc_compileShaderIncludeARB,
+    enc_compressedTexImage1D,
+    enc_compressedTexImage2D,
+    enc_compressedTexImage3D,
+    enc_compressedTexSubImage1D,
+    enc_compressedTexSubImage2D,
+    enc_compressedTexSubImage3D,
+    enc_compressedTextureSubImage1D,
+    enc_compressedTextureSubImage2D,
+    enc_compressedTextureSubImage3D,
+    enc_convolutionFilter1D,
+    enc_convolutionFilter2D,
     enc_convolutionParameterf,
     enc_convolutionParameterfv,
     enc_convolutionParameteri,
@@ -7698,15 +7947,26 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_dispatchCompute,
     enc_dispatchComputeGroupSizeARB,
     enc_dispatchComputeIndirect,
+    enc_drawArraysIndirect,
     enc_drawArraysInstanced,
     enc_drawArraysInstancedBaseInstance,
     enc_drawBuffer,
     enc_drawBuffers,
+    enc_drawElementsBaseVertex,
+    enc_drawElementsIndirect,
+    enc_drawElementsInstancedBaseInstance,
+    enc_drawElementsInstancedBaseVertexBaseInstance,
+    enc_drawElementsInstancedBaseVertex,
+    enc_drawElementsInstanced,
+    enc_drawPixels,
+    enc_drawRangeElementsBaseVertex,
+    enc_drawRangeElements,
     enc_drawTransformFeedback,
     enc_drawTransformFeedbackInstanced,
     enc_drawTransformFeedbackStream,
     enc_drawTransformFeedbackStreamInstanced,
     enc_edgeFlag,
+    enc_edgeFlagPointer,
     enc_enableVertexArrayAttrib,
     enc_enableVertexAttribArray,
     enc_enablei,
@@ -7726,6 +7986,7 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_feedbackBuffer,
     enc_flushMappedBufferRange,
     enc_flushMappedNamedBufferRange,
+    enc_fogCoordPointer,
     enc_fogCoordd,
     enc_fogCoordf,
     enc_fogf,
@@ -7877,12 +8138,14 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_getVertexAttribiv,
     enc_histogram,
     enc_indexMask,
+    enc_indexPointer,
     enc_indexd,
     enc_indexf,
     enc_indexi,
     enc_indexs,
     enc_indexub,
     enc_initNames,
+    enc_interleavedArrays,
     enc_invalidateBufferData,
     enc_invalidateBufferSubData,
     enc_invalidateFramebuffer,
@@ -7940,6 +8203,8 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_memoryBarrierByRegion,
     enc_minSampleShading,
     enc_minmax,
+    enc_multiDrawArraysIndirect,
+    enc_multiDrawArraysIndirectCount,
     enc_multiTexCoord1d,
     enc_multiTexCoord1f,
     enc_multiTexCoord1i,
@@ -7960,6 +8225,7 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_normal3d,
     enc_normal3i,
     enc_normal3s,
+    enc_objectPtrLabel,
     enc_passThrough,
     enc_patchParameterfv,
     enc_patchParameteri,
@@ -8117,7 +8383,9 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_secondaryColor3ub,
     enc_secondaryColor3ui,
     enc_secondaryColor3us,
+    enc_secondaryColorPointer,
     enc_selectBuffer,
+    enc_separableFilter2D,
     enc_shaderBinary,
     enc_shaderSource,
     enc_shaderSourceARB,
@@ -8155,7 +8423,9 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_texGenfv,
     enc_texGeni,
     enc_texGeniv,
+    enc_texImage1D,
     enc_texImage2DMultisample,
+    enc_texImage3D,
     enc_texImage3DMultisample,
     enc_texPageCommitmentARB,
     enc_texParameterIiv,
@@ -8168,6 +8438,9 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_texStorage2DMultisample,
     enc_texStorage3D,
     enc_texStorage3DMultisample,
+    enc_texSubImage1D,
+    enc_texSubImage2D,
+    enc_texSubImage3D,
     enc_textureBarrier,
     enc_textureBuffer,
     enc_textureBufferRange,
@@ -8298,11 +8571,14 @@ static const enc_fn_t enc_tab[OP_COUNT] = {
     enc_vertexAttribI4i,
     enc_vertexAttribI4ui,
     enc_vertexAttribIFormat,
+    enc_vertexAttribIPointer,
     enc_vertexAttribL1d,
     enc_vertexAttribL2d,
     enc_vertexAttribL3d,
     enc_vertexAttribL4d,
     enc_vertexAttribLFormat,
+    enc_vertexAttribLPointer,
+    enc_vertexAttribPointer,
     enc_vertexBindingDivisor,
     enc_vertexBlendARB,
     enc_viewportArrayv,

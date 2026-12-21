@@ -64,13 +64,16 @@ init(Files) ->
            tiles => [T || T <- Tiles, T =/= error],
            drag => none, last => now_ms(), stats => {0, 0}}}.
 
-tile(I, File) ->
-    case glp_view:load(File, #{spin => 12.0, grid => true}) of
+tile(I, Filename0) ->
+    Filename = if is_atom(Filename0) -> atom_to_list(Filename0); 
+		  true -> Filename0
+	       end,
+    case glp_view:load(Filename, #{spin => 12.0, grid => true}) of
         {ok, V} ->
             X = ?GAP + (I rem ?COLS) * (?TW + ?GAP),
             Y = ?GAP + (I div ?COLS) * (?TH + ?GAP),
             #{rect => {X, Y, ?TW, ?TH}, view => V,
-              name => filename:basename(File)};
+              name => filename:basename(Filename)};
         _ ->
             error
     end.

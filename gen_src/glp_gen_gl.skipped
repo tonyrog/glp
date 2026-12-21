@@ -41,6 +41,7 @@ glIndexsv {where,erl}
 glIndexubv {where,erl}
 glMatrixIndexubvARB {in_array,"GLubyte"}
 glMatrixIndexusvARB {in_array,"GLushort"}
+glMultiDrawArraysBin {c_arg,"drawcount",{length,"count","first"}}
 glMultiTexCoord1dv {where,erl}
 glMultiTexCoord1fv {where,erl}
 glMultiTexCoord1iv {where,erl}

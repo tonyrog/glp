@@ -31,10 +31,10 @@
 -define(ID_PREV, 107).
 
 start() ->
-    start(filename:join([filename:dirname(code:which(?MODULE)), "..",
-                         "examples", "teapot.3ds"])).
+    start([filename:join([filename:dirname(code:which(?MODULE)), "..",
+			  "examples", "teapot.3ds"])]).
 
-start(File) ->
+start([Filename]) ->
     Wx = wx:new(),
     Frame = wxFrame:new(Wx, ?wxID_ANY, "glp_wx", [{size, {1000, 700}}]),
     menus(Frame),
@@ -65,7 +65,7 @@ start(File) ->
     S0 = #{frame => Frame, tree => Tree, panel => Panel, split => Split,
            ctx => Ctx, w => W, h => H, items => #{}, file => none,
            fps => {now_ms(), 0, 0.0}, last => now_ms()},
-    S1 = open(File, S0),
+    S1 = open(Filename, S0),
     wxWindow:setFocus(Panel),
     self() ! tick,
     try loop(S1)
@@ -108,16 +108,19 @@ context(Panel, N) ->
             Ctx
     end.
 
-open(File, S = #{tree := Tree}) ->
+open(Filename0, S = #{tree := Tree}) ->
+    Filename = if is_atom(Filename0) -> atom_to_list(Filename0); 
+		  true -> Filename0
+	       end,
     Old = maps:get(view, S, none),
-    case glp_view:load(File, #{spin => 0}) of
+    case glp_view:load(Filename, #{spin => 0}) of
         {ok, V} ->
             [glp_view:free(Old) || Old =/= none],
             Items = fill_tree(Tree, glp_view:tree(V)),
-            wxFrame:setTitle(maps:get(frame, S), "glp_wx: " ++ filename:basename(File)),
-            S#{view => V, file => File, items => Items};
+            wxFrame:setTitle(maps:get(frame, S), "glp_wx: " ++ filename:basename(Filename)),
+            S#{view => V, file => Filename, items => Items};
         Error ->
-            io:format("glp_wx: ~s: ~p~n", [File, Error]),
+            io:format("glp_wx: ~s: ~p~n", [Filename, Error]),
             S
     end.
 

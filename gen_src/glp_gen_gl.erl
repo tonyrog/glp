@@ -33,8 +33,18 @@ main(_) ->
     {ok, Opts} = file:consult("glapi.conf"),
     {Defines, Funcs} = glp_gl_gen:setup(glp_gl_gen:parse_gl_defs(Opts), Opts),
     glp_gl_gen_erl:gl_defines(Defines),                 %% ../include/gl.hrl
+    %% setup gives a name, {Name, Alts}, or [Name, Name ++ "Bin"] for a
+    %% pointer that is an offset (into a bound buffer) or data: glp's 'p'
+    %% argument takes both (an integer, a binary, a data resource or
+    %% null), so the Bin form is made under the plain name.  [Name,
+    %% Name ++ "Matrix"] (wx's matrix tuples) is left out as before.
     Names = lists:usort(lists:flatmap(fun({N, Alts}) -> [N | Alts];
-                                         (N) -> [N]
+                                         ([C | _] = N) when is_integer(C) -> [N];
+                                         ([N, Bin]) ->
+                                             case lists:suffix("Bin", Bin) of
+                                                 true -> put({glp_name, Bin}, N), [Bin];
+                                                 false -> []
+                                             end
                                       end, Funcs)),
     HandOps = hand_ops("../c_src/glp_ops.h"),
     HandFuns = hand_funs("../c_src/glp_nif.c"),
@@ -43,7 +53,10 @@ main(_) ->
           fun(Name, {G, S}) ->
                   case get(Name) of
                       F = #func{} ->
-                          Erl = erl_name(Name),
+                          Erl = erl_name(case get({glp_name, Name}) of
+                                             undefined -> Name;
+                                             Plain -> Plain
+                                         end),
                           case lists:member(Erl, HandOps) of
                               true -> {G, S};
                               false ->

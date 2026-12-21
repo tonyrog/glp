@@ -62,6 +62,8 @@ OP(bindVertexBuffer, "uuii", glBindVertexBuffer,
    { fp_glBindVertexBuffer(((GLuint)a[0].u), ((GLuint)a[1].u), ((GLintptr)a[2].i), ((GLsizei)a[3].i)); })
 OP(bindVertexBuffers, "uLQI", glBindVertexBuffers,
    { fp_glBindVertexBuffers(((GLuint)a[0].u), ALEN(1), ((const GLuint*)AUV(1)), ((const GLintptr*)AQV(2)), ((const GLsizei*)AIV(3))); })
+OP(bitmap, "iiffffp", glBitmap,
+   { fp_glBitmap(((GLsizei)a[0].i), ((GLsizei)a[1].i), ((GLfloat)a[2].f), ((GLfloat)a[3].f), ((GLfloat)a[4].f), ((GLfloat)a[5].f), ((const void*)AP(6))); })
 OP(blendBarrierKHR, "", glBlendBarrierKHR,
    { fp_glBlendBarrierKHR(); })
 OP(blendColor, "ffff", glBlendColor,
@@ -84,12 +86,18 @@ OP(blitFramebuffer, "iiiiiiiiuu", glBlitFramebuffer,
    { fp_glBlitFramebuffer(((GLint)a[0].i), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLint)a[4].i), ((GLint)a[5].i), ((GLint)a[6].i), ((GLint)a[7].i), ((GLbitfield)a[8].u), ((GLenum)a[9].u)); })
 OP(bufferPageCommitmentARB, "uiiu", glBufferPageCommitmentARB,
    { fp_glBufferPageCommitmentARB(((GLenum)a[0].u), ((GLintptr)a[1].i), ((GLsizeiptr)a[2].i), ((GLboolean)a[3].u)); })
+OP(bufferStorage, "uipu", glBufferStorage,
+   { fp_glBufferStorage(((GLenum)a[0].u), ((GLsizeiptr)a[1].i), ((const void*)AP(2)), ((GLbitfield)a[3].u)); })
 OP(callLists, "L", glCallLists,
    { fp_glCallLists(ALEN(0), GL_UNSIGNED_INT, ((const GLuint*)AUV(0))); })
 OP(clampColor, "uu", glClampColor,
    { fp_glClampColor(((GLenum)a[0].u), ((GLenum)a[1].u)); })
 OP(clearAccum, "ffff", glClearAccum,
    { fp_glClearAccum(((GLfloat)a[0].f), ((GLfloat)a[1].f), ((GLfloat)a[2].f), ((GLfloat)a[3].f)); })
+OP(clearBufferData, "uuuup", glClearBufferData,
+   { fp_glClearBufferData(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLenum)a[2].u), ((GLenum)a[3].u), ((const void*)AP(4))); })
+OP(clearBufferSubData, "uuiiuup", glClearBufferSubData,
+   { fp_glClearBufferSubData(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLintptr)a[2].i), ((GLsizeiptr)a[3].i), ((GLenum)a[4].u), ((GLenum)a[5].u), ((const void*)AP(6))); })
 OP(clearBufferfi, "uifi", glClearBufferfi,
    { fp_glClearBufferfi(((GLenum)a[0].u), ((GLint)a[1].i), ((GLfloat)a[2].f), ((GLint)a[3].i)); })
 OP(clearBufferfv, "uiv", glClearBufferfv,
@@ -104,6 +112,10 @@ OP(clearIndex, "f", glClearIndex,
    { fp_glClearIndex(((GLfloat)a[0].f)); })
 OP(clearStencil, "i", glClearStencil,
    { fp_glClearStencil(((GLint)a[0].i)); })
+OP(clearTexImage, "uiuup", glClearTexImage,
+   { fp_glClearTexImage(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLenum)a[3].u), ((const void*)AP(4))); })
+OP(clearTexSubImage, "uiiiiiiiuup", glClearTexSubImage,
+   { fp_glClearTexSubImage(((GLuint)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLint)a[4].i), ((GLsizei)a[5].i), ((GLsizei)a[6].i), ((GLsizei)a[7].i), ((GLenum)a[8].u), ((GLenum)a[9].u), ((const void*)AP(10))); })
 OP(clientActiveTexture, "u", glClientActiveTexture,
    { fp_glClientActiveTexture(((GLenum)a[0].u)); })
 OP(clientWaitSync, "iuuR", glClientWaitSync,
@@ -144,6 +156,10 @@ OP(colorMask, "uuuu", glColorMask,
    { fp_glColorMask(((GLboolean)a[0].u), ((GLboolean)a[1].u), ((GLboolean)a[2].u), ((GLboolean)a[3].u)); })
 OP(colorMaski, "uuuuu", glColorMaski,
    { fp_glColorMaski(((GLuint)a[0].u), ((GLboolean)a[1].u), ((GLboolean)a[2].u), ((GLboolean)a[3].u), ((GLboolean)a[4].u)); })
+OP(colorSubTable, "uiiuup", glColorSubTable,
+   { fp_glColorSubTable(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLsizei)a[2].i), ((GLenum)a[3].u), ((GLenum)a[4].u), ((const void*)AP(5))); })
+OP(colorTable, "uuiuup", glColorTable,
+   { fp_glColorTable(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLsizei)a[2].i), ((GLenum)a[3].u), ((GLenum)a[4].u), ((const void*)AP(5))); })
 OP(colorTableParameterfv, "uuv", glColorTableParameterfv,
    { fp_glColorTableParameterfv(((GLenum)a[0].u), ((GLenum)a[1].u), ((const GLfloat*)AFV(2))); })
 OP(colorTableParameteriv, "uuI", glColorTableParameteriv,
@@ -154,6 +170,28 @@ OP(compileShaderARB, "u", glCompileShaderARB,
    { fp_glCompileShaderARB(((GLhandleARB)a[0].u)); })
 OP(compileShaderIncludeARB, "uS", glCompileShaderIncludeARB,
    { const GLchar** sv_1 = ASV(1); fp_glCompileShaderIncludeARB(((GLuint)a[0].u), ALEN(1), (const GLchar**)sv_1, NULL); enif_free((void*)sv_1); })
+OP(compressedTexImage1D, "uiuiiip", glCompressedTexImage1D,
+   { fp_glCompressedTexImage1D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLint)a[4].i), ((GLsizei)a[5].i), ((const void*)AP(6))); })
+OP(compressedTexImage2D, "uiuiiiip", glCompressedTexImage2D,
+   { fp_glCompressedTexImage2D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLint)a[5].i), ((GLsizei)a[6].i), ((const void*)AP(7))); })
+OP(compressedTexImage3D, "uiuiiiiip", glCompressedTexImage3D,
+   { fp_glCompressedTexImage3D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLint)a[6].i), ((GLsizei)a[7].i), ((const void*)AP(8))); })
+OP(compressedTexSubImage1D, "uiiiuip", glCompressedTexSubImage1D,
+   { fp_glCompressedTexSubImage1D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((GLsizei)a[5].i), ((const void*)AP(6))); })
+OP(compressedTexSubImage2D, "uiiiiiuip", glCompressedTexSubImage2D,
+   { fp_glCompressedTexSubImage2D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLenum)a[6].u), ((GLsizei)a[7].i), ((const void*)AP(8))); })
+OP(compressedTexSubImage3D, "uiiiiiiiuip", glCompressedTexSubImage3D,
+   { fp_glCompressedTexSubImage3D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLint)a[4].i), ((GLsizei)a[5].i), ((GLsizei)a[6].i), ((GLsizei)a[7].i), ((GLenum)a[8].u), ((GLsizei)a[9].i), ((const void*)AP(10))); })
+OP(compressedTextureSubImage1D, "uiiiuip", glCompressedTextureSubImage1D,
+   { fp_glCompressedTextureSubImage1D(((GLuint)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((GLsizei)a[5].i), ((const void*)AP(6))); })
+OP(compressedTextureSubImage2D, "uiiiiiuip", glCompressedTextureSubImage2D,
+   { fp_glCompressedTextureSubImage2D(((GLuint)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLenum)a[6].u), ((GLsizei)a[7].i), ((const void*)AP(8))); })
+OP(compressedTextureSubImage3D, "uiiiiiiiuip", glCompressedTextureSubImage3D,
+   { fp_glCompressedTextureSubImage3D(((GLuint)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLint)a[4].i), ((GLsizei)a[5].i), ((GLsizei)a[6].i), ((GLsizei)a[7].i), ((GLenum)a[8].u), ((GLsizei)a[9].i), ((const void*)AP(10))); })
+OP(convolutionFilter1D, "uuiuup", glConvolutionFilter1D,
+   { fp_glConvolutionFilter1D(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLsizei)a[2].i), ((GLenum)a[3].u), ((GLenum)a[4].u), ((const void*)AP(5))); })
+OP(convolutionFilter2D, "uuiiuup", glConvolutionFilter2D,
+   { fp_glConvolutionFilter2D(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLsizei)a[2].i), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((GLenum)a[5].u), ((const void*)AP(6))); })
 OP(convolutionParameterf, "uuf", glConvolutionParameterf,
    { fp_glConvolutionParameterf(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLfloat)a[2].f)); })
 OP(convolutionParameterfv, "uuv", glConvolutionParameterfv,
@@ -268,6 +306,8 @@ OP(dispatchComputeGroupSizeARB, "uuuuuu", glDispatchComputeGroupSizeARB,
    { fp_glDispatchComputeGroupSizeARB(((GLuint)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u), ((GLuint)a[3].u), ((GLuint)a[4].u), ((GLuint)a[5].u)); })
 OP(dispatchComputeIndirect, "i", glDispatchComputeIndirect,
    { fp_glDispatchComputeIndirect(((GLintptr)a[0].i)); })
+OP(drawArraysIndirect, "up", glDrawArraysIndirect,
+   { fp_glDrawArraysIndirect(((GLenum)a[0].u), ((const void*)AP(1))); })
 OP(drawArraysInstanced, "uiii", glDrawArraysInstanced,
    { fp_glDrawArraysInstanced(((GLenum)a[0].u), ((GLint)a[1].i), ((GLsizei)a[2].i), ((GLsizei)a[3].i)); })
 OP(drawArraysInstancedBaseInstance, "uiiiu", glDrawArraysInstancedBaseInstance,
@@ -276,6 +316,24 @@ OP(drawBuffer, "u", glDrawBuffer,
    { fp_glDrawBuffer(((GLenum)a[0].u)); })
 OP(drawBuffers, "L", glDrawBuffers,
    { fp_glDrawBuffers(ALEN(0), ((const GLenum*)AUV(0))); })
+OP(drawElementsBaseVertex, "uiupi", glDrawElementsBaseVertex,
+   { fp_glDrawElementsBaseVertex(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((const void*)AP(3)), ((GLint)a[4].i)); })
+OP(drawElementsIndirect, "uup", glDrawElementsIndirect,
+   { fp_glDrawElementsIndirect(((GLenum)a[0].u), ((GLenum)a[1].u), ((const void*)AP(2))); })
+OP(drawElementsInstancedBaseInstance, "uiupiu", glDrawElementsInstancedBaseInstance,
+   { fp_glDrawElementsInstancedBaseInstance(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((const void*)AP(3)), ((GLsizei)a[4].i), ((GLuint)a[5].u)); })
+OP(drawElementsInstancedBaseVertexBaseInstance, "uiupiiu", glDrawElementsInstancedBaseVertexBaseInstance,
+   { fp_glDrawElementsInstancedBaseVertexBaseInstance(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((const void*)AP(3)), ((GLsizei)a[4].i), ((GLint)a[5].i), ((GLuint)a[6].u)); })
+OP(drawElementsInstancedBaseVertex, "uiupii", glDrawElementsInstancedBaseVertex,
+   { fp_glDrawElementsInstancedBaseVertex(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((const void*)AP(3)), ((GLsizei)a[4].i), ((GLint)a[5].i)); })
+OP(drawElementsInstanced, "uiupi", glDrawElementsInstanced,
+   { fp_glDrawElementsInstanced(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((const void*)AP(3)), ((GLsizei)a[4].i)); })
+OP(drawPixels, "iiuup", glDrawPixels,
+   { fp_glDrawPixels(((GLsizei)a[0].i), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLenum)a[3].u), ((const void*)AP(4))); })
+OP(drawRangeElementsBaseVertex, "uuuiupi", glDrawRangeElementsBaseVertex,
+   { fp_glDrawRangeElementsBaseVertex(((GLenum)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((const void*)AP(5)), ((GLint)a[6].i)); })
+OP(drawRangeElements, "uuuiup", glDrawRangeElements,
+   { fp_glDrawRangeElements(((GLenum)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((const void*)AP(5))); })
 OP(drawTransformFeedback, "uu", glDrawTransformFeedback,
    { fp_glDrawTransformFeedback(((GLenum)a[0].u), ((GLuint)a[1].u)); })
 OP(drawTransformFeedbackInstanced, "uui", glDrawTransformFeedbackInstanced,
@@ -286,6 +344,8 @@ OP(drawTransformFeedbackStreamInstanced, "uuui", glDrawTransformFeedbackStreamIn
    { fp_glDrawTransformFeedbackStreamInstanced(((GLenum)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u), ((GLsizei)a[3].i)); })
 OP(edgeFlag, "u", glEdgeFlag,
    { fp_glEdgeFlag(((GLboolean)a[0].u)); })
+OP(edgeFlagPointer, "ip", glEdgeFlagPointer,
+   { fp_glEdgeFlagPointer(((GLsizei)a[0].i), ((const void*)AP(1))); })
 OP(enableVertexArrayAttrib, "uu", glEnableVertexArrayAttrib,
    { fp_glEnableVertexArrayAttrib(((GLuint)a[0].u), ((GLuint)a[1].u)); })
 OP(enableVertexAttribArray, "u", glEnableVertexAttribArray,
@@ -324,6 +384,8 @@ OP(flushMappedBufferRange, "uii", glFlushMappedBufferRange,
    { fp_glFlushMappedBufferRange(((GLenum)a[0].u), ((GLintptr)a[1].i), ((GLsizeiptr)a[2].i)); })
 OP(flushMappedNamedBufferRange, "uii", glFlushMappedNamedBufferRange,
    { fp_glFlushMappedNamedBufferRange(((GLuint)a[0].u), ((GLintptr)a[1].i), ((GLsizeiptr)a[2].i)); })
+OP(fogCoordPointer, "uip", glFogCoordPointer,
+   { fp_glFogCoordPointer(((GLenum)a[0].u), ((GLsizei)a[1].i), ((const void*)AP(2))); })
 OP(fogCoordd, "d", glFogCoordd,
    { fp_glFogCoordd(((GLdouble)a[0].d)); })
 OP(fogCoordf, "f", glFogCoordf,
@@ -626,6 +688,8 @@ OP(histogram, "uiuu", glHistogram,
    { fp_glHistogram(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLboolean)a[3].u)); })
 OP(indexMask, "u", glIndexMask,
    { fp_glIndexMask(((GLuint)a[0].u)); })
+OP(indexPointer, "uip", glIndexPointer,
+   { fp_glIndexPointer(((GLenum)a[0].u), ((GLsizei)a[1].i), ((const void*)AP(2))); })
 OP(indexd, "d", glIndexd,
    { fp_glIndexd(((GLdouble)a[0].d)); })
 OP(indexf, "f", glIndexf,
@@ -638,6 +702,8 @@ OP(indexub, "u", glIndexub,
    { fp_glIndexub(((GLubyte)a[0].u)); })
 OP(initNames, "", glInitNames,
    { fp_glInitNames(); })
+OP(interleavedArrays, "uip", glInterleavedArrays,
+   { fp_glInterleavedArrays(((GLenum)a[0].u), ((GLsizei)a[1].i), ((const void*)AP(2))); })
 OP(invalidateBufferData, "u", glInvalidateBufferData,
    { fp_glInvalidateBufferData(((GLuint)a[0].u)); })
 OP(invalidateBufferSubData, "uii", glInvalidateBufferSubData,
@@ -752,6 +818,10 @@ OP(minSampleShading, "f", glMinSampleShading,
    { fp_glMinSampleShading(((GLfloat)a[0].f)); })
 OP(minmax, "uuu", glMinmax,
    { fp_glMinmax(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLboolean)a[2].u)); })
+OP(multiDrawArraysIndirect, "upii", glMultiDrawArraysIndirect,
+   { fp_glMultiDrawArraysIndirect(((GLenum)a[0].u), ((const void*)AP(1)), ((GLsizei)a[2].i), ((GLsizei)a[3].i)); })
+OP(multiDrawArraysIndirectCount, "upiii", glMultiDrawArraysIndirectCount,
+   { fp_glMultiDrawArraysIndirectCount(((GLenum)a[0].u), ((const void*)AP(1)), ((GLintptr)a[2].i), ((GLsizei)a[3].i), ((GLsizei)a[4].i)); })
 OP(multiTexCoord1d, "ud", glMultiTexCoord1d,
    { fp_glMultiTexCoord1d(((GLenum)a[0].u), ((GLdouble)a[1].d)); })
 OP(multiTexCoord1f, "uf", glMultiTexCoord1f,
@@ -792,6 +862,8 @@ OP(normal3i, "iii", glNormal3i,
    { fp_glNormal3i(((GLint)a[0].i), ((GLint)a[1].i), ((GLint)a[2].i)); })
 OP(normal3s, "iii", glNormal3s,
    { fp_glNormal3s(((GLshort)a[0].i), ((GLshort)a[1].i), ((GLshort)a[2].i)); })
+OP(objectPtrLabel, "pis", glObjectPtrLabel,
+   { fp_glObjectPtrLabel(((const void*)AP(0)), ((GLsizei)a[1].i), ((const GLchar*)ASTR(2))); })
 OP(passThrough, "f", glPassThrough,
    { fp_glPassThrough(((GLfloat)a[0].f)); })
 OP(patchParameterfv, "uF", glPatchParameterfv,
@@ -1106,8 +1178,12 @@ OP(secondaryColor3ui, "uuu", glSecondaryColor3ui,
    { fp_glSecondaryColor3ui(((GLuint)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u)); })
 OP(secondaryColor3us, "uuu", glSecondaryColor3us,
    { fp_glSecondaryColor3us(((GLushort)a[0].u), ((GLushort)a[1].u), ((GLushort)a[2].u)); })
+OP(secondaryColorPointer, "iuip", glSecondaryColorPointer,
+   { fp_glSecondaryColorPointer(((GLint)a[0].i), ((GLenum)a[1].u), ((GLsizei)a[2].i), ((const void*)AP(3))); })
 OP(selectBuffer, "iP", glSelectBuffer,
    { fp_glSelectBuffer(((GLsizei)a[0].i), ((void*)AP(1))); })
+OP(separableFilter2D, "uuiiuupp", glSeparableFilter2D,
+   { fp_glSeparableFilter2D(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLsizei)a[2].i), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((GLenum)a[5].u), ((const void*)AP(6)), ((const void*)AP(7))); })
 OP(shaderBinary, "Lup", glShaderBinary,
    { fp_glShaderBinary(ALEN(0), ((const GLuint*)AUV(0)), ((GLenum)a[1].u), ((const void*)AP(2)), APSZ(2)); })
 OP(shaderSource, "uS", glShaderSource,
@@ -1182,8 +1258,12 @@ OP(texGeni, "uui", glTexGeni,
    { fp_glTexGeni(((GLenum)a[0].u), ((GLenum)a[1].u), ((GLint)a[2].i)); })
 OP(texGeniv, "uuI", glTexGeniv,
    { fp_glTexGeniv(((GLenum)a[0].u), ((GLenum)a[1].u), ((const GLint*)AIV(2))); })
+OP(texImage1D, "uiiiiuup", glTexImage1D,
+   { fp_glTexImage1D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLsizei)a[3].i), ((GLint)a[4].i), ((GLenum)a[5].u), ((GLenum)a[6].u), ((const void*)AP(7))); })
 OP(texImage2DMultisample, "uiuiiu", glTexImage2DMultisample,
    { fp_glTexImage2DMultisample(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLboolean)a[5].u)); })
+OP(texImage3D, "uiiiiiiuup", glTexImage3D,
+   { fp_glTexImage3D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLint)a[6].i), ((GLenum)a[7].u), ((GLenum)a[8].u), ((const void*)AP(9))); })
 OP(texImage3DMultisample, "uiuiiiu", glTexImage3DMultisample,
    { fp_glTexImage3DMultisample(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLboolean)a[6].u)); })
 OP(texPageCommitmentARB, "uiiiiiiiu", glTexPageCommitmentARB,
@@ -1208,6 +1288,12 @@ OP(texStorage3D, "uiuiii", glTexStorage3D,
    { fp_glTexStorage3D(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i)); })
 OP(texStorage3DMultisample, "uiuiiiu", glTexStorage3DMultisample,
    { fp_glTexStorage3DMultisample(((GLenum)a[0].u), ((GLsizei)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLboolean)a[6].u)); })
+OP(texSubImage1D, "uiiiuup", glTexSubImage1D,
+   { fp_glTexSubImage1D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLsizei)a[3].i), ((GLenum)a[4].u), ((GLenum)a[5].u), ((const void*)AP(6))); })
+OP(texSubImage2D, "uiiiiiuup", glTexSubImage2D,
+   { fp_glTexSubImage2D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLsizei)a[4].i), ((GLsizei)a[5].i), ((GLenum)a[6].u), ((GLenum)a[7].u), ((const void*)AP(8))); })
+OP(texSubImage3D, "uiiiiiiiuup", glTexSubImage3D,
+   { fp_glTexSubImage3D(((GLenum)a[0].u), ((GLint)a[1].i), ((GLint)a[2].i), ((GLint)a[3].i), ((GLint)a[4].i), ((GLsizei)a[5].i), ((GLsizei)a[6].i), ((GLsizei)a[7].i), ((GLenum)a[8].u), ((GLenum)a[9].u), ((const void*)AP(10))); })
 OP(textureBarrier, "", glTextureBarrier,
    { fp_glTextureBarrier(); })
 OP(textureBuffer, "uuu", glTextureBuffer,
@@ -1468,6 +1554,8 @@ OP(vertexAttribI4ui, "uuuuu", glVertexAttribI4ui,
    { fp_glVertexAttribI4ui(((GLuint)a[0].u), ((GLuint)a[1].u), ((GLuint)a[2].u), ((GLuint)a[3].u), ((GLuint)a[4].u)); })
 OP(vertexAttribIFormat, "uiuu", glVertexAttribIFormat,
    { fp_glVertexAttribIFormat(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLuint)a[3].u)); })
+OP(vertexAttribIPointer, "uiuip", glVertexAttribIPointer,
+   { fp_glVertexAttribIPointer(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((const void*)AP(4))); })
 OP(vertexAttribL1d, "ud", glVertexAttribL1d,
    { fp_glVertexAttribL1d(((GLuint)a[0].u), ((GLdouble)a[1].d)); })
 OP(vertexAttribL2d, "udd", glVertexAttribL2d,
@@ -1478,6 +1566,10 @@ OP(vertexAttribL4d, "udddd", glVertexAttribL4d,
    { fp_glVertexAttribL4d(((GLuint)a[0].u), ((GLdouble)a[1].d), ((GLdouble)a[2].d), ((GLdouble)a[3].d), ((GLdouble)a[4].d)); })
 OP(vertexAttribLFormat, "uiuu", glVertexAttribLFormat,
    { fp_glVertexAttribLFormat(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLuint)a[3].u)); })
+OP(vertexAttribLPointer, "uiuip", glVertexAttribLPointer,
+   { fp_glVertexAttribLPointer(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLsizei)a[3].i), ((const void*)AP(4))); })
+OP(vertexAttribPointer, "uiuuip", glVertexAttribPointer,
+   { fp_glVertexAttribPointer(((GLuint)a[0].u), ((GLint)a[1].i), ((GLenum)a[2].u), ((GLboolean)a[3].u), ((GLsizei)a[4].i), ((const void*)AP(5))); })
 OP(vertexBindingDivisor, "uu", glVertexBindingDivisor,
    { fp_glVertexBindingDivisor(((GLuint)a[0].u), ((GLuint)a[1].u)); })
 OP(vertexBlendARB, "i", glVertexBlendARB,
