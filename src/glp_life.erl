@@ -13,35 +13,58 @@
 %%%
 %%% Keys: space pause   n next phase   r restart   a auto camera on/off
 %%%       + / - speed   1..9 3D rule   q / Esc quit
+%%%       g  gliders of rule 4555 (12, flying out from the middle)
+%%%       G  gliders of rule 5766
 %%% Mouse: left drag orbit, right drag pan, wheel zoom (auto camera off)
 %%%
 %%% Opts: text, font (name), width, height, depth (cells), rule (index),
 %%%       rate3 (3D steps per second), thick (layers of the plane when 3D
-%%%       starts), seconds (quit after)
+%%%       starts), seconds (quit after),
+%%%       extrude (layers: when 3D starts, the letters are stretched to a
+%%%       slab this thick, 0 = no), porosity (the part of the slab alive),
+%%%       from (seed: the letters as drawn | plane: the 2D Life now),
+%%%       gliders (4555 | 5766: start with the gliders, not the word)
+%%%
+%%%   glp_life:start(#{gliders => 4555})
 -module(glp_life).
 -export([start/0, start/1, main/0, main/1]).
 -export([snap/1, rules/0]).
 %% for experiments (see snap/1)
--export([init_gl/1, restart/1, step/1, start3/1, draw/1, tilt_cam/1, stats/1]).
+-export([init_gl/1, restart/1, step/1, start3/1, draw/1, tilt_cam/1, stats/1,
+         gliders/2, glider/1]).
 
 -include("../include/gl.hrl").
 
--define(W, 1100).
--define(H, 600).
+%%-define(W, 1100).
+%%-define(H, 600).
+-define(W, 1600).
+-define(H, 900).
+
 -define(FOV, 45.0).
 -define(CAP, (4 * 1024 * 1024)).        %% cubes drawn at most
 
 %% 3D rules: {Name, Survive, Birth}, neighbour counts of 26
 rules() ->
-    [{"4555 (Bays)", [4, 5], [5]},
-     {"5766 (Bays)", [5, 6, 7], [6]},
-     {"445 crystal", [4], [4]},
-     {"clouds", lists:seq(13, 26), [13, 14, 17, 18, 19]},
-     {"amoeba", lists:seq(9, 26), [5, 6, 7, 12, 13, 15]},
-     {"pyroclastic", [4, 5, 6, 7], [6, 7, 8]},
-     {"builder", [2, 6, 9], [4, 6, 8, 9]},
-     {"spiky", [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [5, 6, 7, 8]},
-     {"slow decay", [1, 4, 8, 11] ++ lists:seq(13, 26), [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]}].
+    #{ 1 => {"bays4555", [4, 5], [5]},
+       "bays4555" => 1,
+       2 => {"bays5766", [5, 6, 7], [6]},
+       "bays5766" => 2,
+       3 => {"445 crystal",[4], [4]},
+       "445 crystal" => 3,
+       4 => {"clouds",lists:seq(13, 26), [13, 14, 17, 18, 19]},
+       "clouds" => 4,
+       5 => {"amoeba", lists:seq(9, 26), [5, 6, 7, 12, 13, 15]},
+       "amoeba" => 5,
+       6 => {"pyroclastic",[4, 5, 6, 7], [6, 7, 8]},
+       "pyroclastic" => 6,
+       7 => {"builder", [2, 6, 9], [4, 6, 8, 9]},
+       "builder" =>  7,
+       8 => {"spiky",[9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], 
+	     [5, 6, 7, 8]},
+       "spiky" => 8,
+       9 => {"slow decay",[1, 4, 8, 11] ++ lists:seq(13, 26), [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]},
+       "slow decay" => 9
+     }.
 
 main() -> main([]).
 main(Args) ->
@@ -59,7 +82,8 @@ start() -> start(#{}).
 
 start(Opts0) ->
     Opts = maps:merge(#{text => "LIFE", font => "Arial", width => 512, height => 192,
-                        depth => 64, rule => 3, rate3 => 6.0, thick => 2},
+                        depth => 64, rule => "spiky", rate3 => 6.0, thick => 2,
+                        extrude => 0, porosity => 0.25, from => seed},
                       Opts0),
     epx:start(),
     Win = epx:window_create(40, 40, ?W, ?H,
@@ -71,7 +95,11 @@ start(Opts0) ->
     {ok, Ctx} = glp:create_context(#{window => Win, swap_interval => 1}),
     glp:make_current(Ctx),
     S0 = init_gl(Opts),
-    S = restart(S0#{ctx => Ctx, win => Win, w => ?W, h => ?H}),
+    S1 = restart(S0#{ctx => Ctx, win => Win, w => ?W, h => ?H}),
+    S = case maps:get(gliders, Opts, false) of
+            false -> S1;
+            Kind -> gliders(Kind, S1)
+        end,
     setup_view(?W, ?H),
     try loop(S, now_ms())
     after
@@ -125,6 +153,7 @@ font_size(_, _, _, _, Try) -> Try.
 init_gl(Opts = #{width := W, height := H, depth := D}) ->
     Progs = #{step2 => program([{?GL_COMPUTE_SHADER, step2_src()}]),
               step3 => program([{?GL_COMPUTE_SHADER, step3_src()}]),
+              extrude => program([{?GL_COMPUTE_SHADER, extrude_src()}]),
               compact => program([{?GL_COMPUTE_SHADER, compact_src()}]),
               finish => program([{?GL_COMPUTE_SHADER, finish_src()}]),
               draw => program([{?GL_VERTEX_SHADER, draw_vs()},
@@ -139,8 +168,15 @@ init_gl(Opts = #{width := W, height := H, depth := D}) ->
     glp:bufferData(?GL_SHADER_STORAGE_BUFFER, cmd_reset(), ?GL_DYNAMIC_COPY),
     glp:bindBuffer(?GL_SHADER_STORAGE_BUFFER, 0),
     [Vao] = glp:genVertexArrays(1),
+    Seed = seed(Opts),
+    [SeedTex] = glp:genTextures(1),
+    glp:exec([{bindTexture, ?GL_TEXTURE_2D, SeedTex},
+              {pixelStorei, ?GL_UNPACK_ALIGNMENT, 1},
+              {texImage2D, ?GL_TEXTURE_2D, 0, ?GL_R8UI, W, H, 0,
+               ?GL_RED_INTEGER, ?GL_UNSIGNED_BYTE, Seed},
+              {bindTexture, ?GL_TEXTURE_2D, 0}]),
     S = Opts#{progs => Progs, tex => {A, B}, pos => Pos, cmd => Cmd, vao => Vao,
-              seed => seed(Opts), zm => D div 2},
+              seed => Seed, seed_tex => SeedTex, zm => D div 2},
     S#{close => close_cam_(S)}.
 
 volume(T, W, H, D) ->
@@ -239,6 +275,36 @@ void main() {
     uint mask = self != 0u ? survive : birth;
     bool alive = ((mask >> n) & 1u) != 0u;
     imageStore(dst, p, uvec4(alive ? min(self + 1u, 255u) : 0u));
+}
+".
+
+%% a porous slab around the plane: in layers zm - T/2 .. zm + T/2 a cell
+%% is alive where the letters (or the plane) are, with probability
+%% porosity (a hash of the cell and a salt); the plane itself is kept
+extrude_src() -> "
+#version 430
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
+layout(r8ui, binding = 0) uniform uimage3D vol;
+layout(r8ui, binding = 2) uniform readonly uimage2D seed;
+layout(location = 0) uniform int zm;
+layout(location = 1) uniform int z0;
+layout(location = 2) uniform float porosity;
+layout(location = 3) uniform uint salt;
+layout(location = 4) uniform int from_plane;
+uint hash(uint v) {
+    v = v * 747796405u + 2891336453u;
+    uint w = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+void main() {
+    ivec3 p = ivec3(gl_GlobalInvocationID) + ivec3(0, 0, z0);
+    ivec3 sz = imageSize(vol);
+    if (any(greaterThanEqual(p, sz)) || p.z == zm) return;
+    bool in_mask = from_plane == 1 ? imageLoad(vol, ivec3(p.xy, zm)).r != 0u
+                                   : imageLoad(seed, p.xy).r != 0u;
+    if (!in_mask) return;
+    uint h = hash(uint(p.x) ^ hash(uint(p.y) ^ hash(uint(p.z) ^ salt)));
+    if (float(h) / 4294967295.0 < porosity) imageStore(vol, p, uvec4(1u));
 }
 ".
 
@@ -385,14 +451,16 @@ phase_time(zoom_in) -> 3.5;
 phase_time(close) -> 5.0;
 phase_time(zoom_out) -> 4.0;
 phase_time(tilt) -> 5.0;
-phase_time(life3) -> infinity.
+phase_time(life3) -> infinity;
+phase_time(zoo) -> infinity.
 
 next_phase(intro) -> zoom_in;
 next_phase(zoom_in) -> close;
 next_phase(close) -> zoom_out;
 next_phase(zoom_out) -> tilt;
 next_phase(tilt) -> life3;
-next_phase(life3) -> life3.
+next_phase(life3) -> life3;
+next_phase(zoo) -> zoo.
 
 %% steps per second: slow while the cells are seen, the word must still
 %% be there (about 30 generations) when 3D takes over
@@ -401,9 +469,12 @@ rate(zoom_in, #{pt := PT}) when PT < 1.5 -> 0.0;
 rate(zoom_in, _) -> 2.0;
 rate(close, _) -> 3.0;
 rate(zoom_out, _) -> 4.0;
+rate(zoo, _) -> 6.0;
 rate(_, S) -> maps:get(rate3, S).
 
 advance(S = #{paused := true}, _Dt) -> S;
+advance(S = #{phase := zoo, gen := G, zoo := {Kind, Last}}, Dt) when G >= Last ->
+    advance(gliders(Kind, S), Dt);
 advance(S = #{phase := Ph, pt := PT, t := T}, Dt) ->
     S1 = S#{pt => PT + Dt, t => T + Dt},
     S2 = case phase_time(Ph) of
@@ -426,12 +497,86 @@ enter(Ph, S) ->
 %% layer is too thin for most 3D rules), and all of the volume is
 %% simulated
 start3(S = #{dim := 3}) -> S;
+start3(S = #{extrude := T}) when T > 1 -> extrude(S);
 start3(S = #{depth := D, cur := A, zm := Zm, width := W, height := H}) ->
     Thick = maps:get(thick, S, 2),
     [glp:copyImageSubData(A, ?GL_TEXTURE_3D, 0, 0, 0, Zm,
                           A, ?GL_TEXTURE_3D, 0, 0, 0, Zm + Dz, W, H, 1)
      || Dz <- lists:seq(1, Thick - 1)],
     S#{z0 => 0, z1 => D, dim => 3}.
+
+extrude(S = #{progs := #{extrude := P}, cur := A, seed_tex := Seed, extrude := T,
+              porosity := Por, from := From, depth := D, zm := Zm, width := W, height := H}) ->
+    Z0 = max(0, Zm - T div 2),
+    Z1 = min(D, Z0 + T),
+    io:format("extrude ~w layers, ~w% alive, from the ~p~n", [Z1 - Z0, round(Por * 100), From]),
+    glp:exec([{useProgram, P},
+              {bindImageTexture, 0, A, 0, ?GL_TRUE, 0, ?GL_READ_WRITE, ?GL_R8UI},
+              {bindImageTexture, 2, Seed, 0, ?GL_FALSE, 0, ?GL_READ_ONLY, ?GL_R8UI},
+              {uniform1i, 0, Zm}, {uniform1i, 1, Z0}, {uniform1f, 2, float(Por)},
+              {uniform1ui, 3, erlang:unique_integer([positive]) band 16#ffffffff},
+              {uniform1i, 4, case From of plane -> 1; seed -> 0 end},
+              {dispatchCompute, ceil_div(W, 8), ceil_div(H, 8), ceil_div(Z1 - Z0, 4)},
+              {memoryBarrier, ?GL_SHADER_IMAGE_ACCESS_BARRIER_BIT bor ?GL_TEXTURE_FETCH_BARRIER_BIT},
+              {useProgram, 0}]),
+    S#{z0 => 0, z1 => D, dim => 3}.
+
+%% ---------------------------------------------------------------------
+%% gliders (found by a search of random soups, see test/life3)
+%% ---------------------------------------------------------------------
+
+%% {Rule, Cells, Move per Period, Period}, cells as {X, Y, Z} in the
+%% volume (Y is the row, down)
+glider(4555) ->
+    {"bays4555", [{1,0,0},{2,0,0},{0,1,0},{0,2,0},{1,3,0},{2,3,0},
+                  {1,1,1},{2,1,1},{1,2,1},{2,2,1}], {-1,0,1}, 4};
+%% the 2D Life glider, two layers thick
+glider(5766) ->
+    {"bays5766", [{X,Y,Z} || Z <- [0, 1], {X,Y} <- [{1,0},{2,1},{0,2},{1,2},{2,2}]],
+     {1,1,0}, 4}.
+
+%% the volume emptied, and a glider in each of the 12 directions it can
+%% go (it turned and mirrored), all from the middle out
+gliders(Kind, S = #{tex := {A, B}, width := W, height := H, depth := D}) ->
+    {Rule, Cells, Move, Period} = glider(Kind),
+    Ways = maps:values(maps:from_list(
+                         [{orient(Move, P, Sg), {P, Sg}} || P <- perms(), Sg <- signs()])),
+    {CX, CY, CZ} = {W div 2, H div 2, D div 2},
+    R = 9,
+    Put = lists:append(
+            [begin
+                 {DX, DY, DZ} = orient(Move, P, Sg),
+                 Cs = normalise([orient(C, P, Sg) || C <- Cells]),
+                 {MX, MY, MZ} = lists:foldl(fun({X, Y, Z}, {AX, AY, AZ}) ->
+                                                    {max(X, AX), max(Y, AY), max(Z, AZ)}
+                                            end, {0, 0, 0}, Cs),
+                 {OX, OY, OZ} = {CX + R * DX - MX div 2, CY + R * DY - MY div 2,
+                                 CZ + R * DZ - MZ div 2},
+                 [{X + OX, Y + OY, Z + OZ} || {X, Y, Z} <- Cs]
+             end || {P, Sg} <- Ways]),
+    [glp:clearTexImage(T, 0, ?GL_RED_INTEGER, ?GL_UNSIGNED_BYTE, <<0>>) || T <- [A, B]],
+    glp:exec([{bindTexture, ?GL_TEXTURE_3D, A}, {pixelStorei, ?GL_UNPACK_ALIGNMENT, 1}] ++
+             [{texSubImage3D, ?GL_TEXTURE_3D, 0, X, Y, Z, 1, 1, 1, ?GL_RED_INTEGER,
+               ?GL_UNSIGNED_BYTE, <<1>>} || {X, Y, Z} <- Put] ++
+             [{bindTexture, ?GL_TEXTURE_3D, 0}]),
+    %% gens until the first one is 3 cells from a wall (z is the shortest way)
+    Room = lists:min([CZ, CY, CX]) - R - 6,
+    io:format("~w gliders of ~s, ~w cells each~n", [length(Ways), Rule, length(Cells)]),
+    S#{cur => A, nxt => B, dim => 3, z0 => 0, z1 => D, gen => 0, acc => 0.0,
+       phase => zoo, pt => 0.0, rule => Rule, auto => true,
+       zoo => {Kind, Room * Period}}.
+
+perms() -> [{1,2,3}, {1,3,2}, {2,1,3}, {2,3,1}, {3,1,2}, {3,2,1}].
+signs() -> [{SX, SY, SZ} || SX <- [1, -1], SY <- [1, -1], SZ <- [1, -1]].
+
+orient(V, {P1, P2, P3}, {SX, SY, SZ}) ->
+    {SX * element(P1, V), SY * element(P2, V), SZ * element(P3, V)}.
+
+normalise(Cs) ->
+    {MX, MY, MZ} = lists:foldl(fun({X, Y, Z}, {AX, AY, AZ}) ->
+                                       {min(X, AX), min(Y, AY), min(Z, AZ)}
+                               end, hd(Cs), Cs),
+    [{X - MX, Y - MY, Z - MZ} || {X, Y, Z} <- Cs].
 
 %% steps due: rate * speed per second, at most 4 a frame
 simulate(S = #{phase := Ph, acc := Acc, speed := Sp}, Dt) ->
@@ -452,7 +597,7 @@ step(S = #{dim := 2, progs := #{step2 := P}, cur := A, nxt := B,
     S#{cur => B, nxt => A, gen => G + 1};
 step(S = #{progs := #{step3 := P}, cur := A, nxt := B, width := W, height := H,
            depth := D, rule := R, gen := G}) ->
-    {_, Surv, Birth} = lists:nth(R, rules()),
+    {_Name, Surv, Birth} = rule(R),
     glp:exec([{useProgram, P},
               {bindImageTexture, 0, A, 0, ?GL_TRUE, 0, ?GL_READ_ONLY, ?GL_R8UI},
               {bindImageTexture, 1, B, 0, ?GL_TRUE, 0, ?GL_WRITE_ONLY, ?GL_R8UI},
@@ -460,6 +605,10 @@ step(S = #{progs := #{step3 := P}, cur := A, nxt := B, width := W, height := H,
               {dispatchCompute, ceil_div(W, 8), ceil_div(H, 8), ceil_div(D, 4)},
               {memoryBarrier, ?GL_SHADER_IMAGE_ACCESS_BARRIER_BIT bor ?GL_TEXTURE_FETCH_BARRIER_BIT}]),
     S#{cur => B, nxt => A, gen => G + 1}.
+
+%% a rule by number or name
+rule(R) when is_integer(R) -> maps:get(R, rules());
+rule(Name) -> maps:get(maps:get(Name, rules()), rules()).
 
 mask(Ns) -> lists:foldl(fun(N, M) -> M bor (1 bsl N) end, 0, Ns).
 
@@ -475,6 +624,11 @@ camera(S = #{phase := zoom_out, pt := PT}, _) ->
     S#{cam => lerp_cam(close_cam(S), word_cam(S), ease(PT / phase_time(zoom_out)))};
 camera(S = #{phase := tilt, pt := PT}, _) ->
     S#{cam => lerp_cam(word_cam(S), tilt_cam(S), ease(PT / phase_time(tilt)))};
+%% the gliders: a slow turn around the middle
+camera(S = #{phase := zoo, pt := PT, gen := G, acc := Acc}, _) ->
+    %% back off as they spread (a cell every 4 generations)
+    S#{cam => #{target => {0.0, 0.0, 0.0}, dist => 42.0 + G + Acc, azim => PT * 9.0,
+                elev => 25.0 + 10.0 * math:sin(PT * 0.2)}};
 %% life3: swing to and fro around the tilted view, so it never goes edge on
 camera(S = #{phase := life3, pt := PT}, _) ->
     C = tilt_cam(S),
@@ -611,11 +765,10 @@ fps(S = #{fps := {T0, N, Fps}}, Now) when Now - T0 < 500 ->
 fps(S = #{fps := {T0, N, _}, win := Win, phase := Ph, gen := G, rule := R}, Now) ->
     Fps = (N + 1) * 1000 / (Now - T0),
     {Cubes, Alive} = glp:with(maps:get(ctx, S), fun() -> stats(S) end),
-    {RName, _, _} = lists:nth(R, rules()),
     epx:window_adjust(Win, [{name, lists:flatten(
                                       io_lib:format("glp life  ~p  gen ~w  alive ~w  cubes ~w  "
                                                     "3D rule ~s  ~w fps",
-                                                    [Ph, G, Alive, Cubes, RName, round(Fps)]))}]),
+                                                    [Ph, G, Alive, Cubes, R, round(Fps)]))}]),
     S#{fps => {Now, 0, Fps}, stats => {Cubes, Alive}}.
 
 events(S = #{win := Win}) ->
@@ -667,15 +820,18 @@ key($\s, S = #{paused := P}) -> S#{paused => not P};
 key($n, S = #{phase := Ph}) -> camera(enter(next_phase(Ph), S), 0.0);
 key($r, S) -> io:format("restart~n"), restart(S);
 key($a, S = #{auto := A}) -> S#{auto => not A};
+key($g, S) -> gliders(4555, S);
+key($G, S) -> gliders(5766, S);
 key($+, S = #{speed := Sp}) -> S#{speed => min(8.0, Sp * 1.5)};
 key($-, S = #{speed := Sp}) -> S#{speed => max(0.1, Sp / 1.5)};
 key(K, S) when K >= $1, K =< $9 ->
     R = K - $0,
-    case R =< length(rules()) of
+    Num = maps:size(rules()) div 2,
+    case R =< Num of
         true ->
-            {Name, _, _} = lists:nth(R, rules()),
+            {Name, _, _} = maps:get(R, rules()),
             io:format("3D rule ~w: ~s~n", [R, Name]),
-            S#{rule => R};
+            S#{rule => Name};
         false -> S
     end;
 key(_, S) -> S.
@@ -689,6 +845,7 @@ key(_, S) -> S.
 snap(Opts0) ->
     Opts = maps:merge(#{text => "LIFE", font => "Arial", width => 512, height => 192,
                         depth => 64, rule => 3, rate3 => 6.0, thick => 2,
+                        extrude => 0, porosity => 0.25, from => seed,
                         n2 => 120, n3 => 40, file => "life.png", vw => 960, vh => 540},
                       Opts0),
     epx:start(),
@@ -714,7 +871,7 @@ snap(Opts0) ->
     Pixels = glp:readPixels(0, 0, VW, VH, ?GL_RGB, ?GL_UNSIGNED_BYTE),
     glp_fbo:unbind(),
     ok = glp_demo:write_png(maps:get(file, Opts), VW, VH, Pixels),
-    {Name, _, _} = lists:nth(maps:get(rule, Opts), rules()),
+    {Name, _, _} = rule(maps:get(rule, Opts)),
     io:format("~s: alive after 3D steps ~w~n", [Name, lists:reverse(Ps)]),
     glp:release_current(),
     glp:close(Ctx),
