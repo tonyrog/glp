@@ -96,6 +96,15 @@ to_scene(Objs, Cache) ->
 
 %% Env: the color in force.  -> {CSG expression, St}:
 %% {prim, Id} | {union, [E]} | {inter, [E]} | {diff, E, [E]}
+%% hull(): one primitive, the convex hull of its children's corners in
+%% its own coordinates (the key of its mesh is the children, so it is
+%% made once in an animation where only its placement changes)
+object({object, hull, _Ps, Children}, Parent, Env, St0) ->
+    {Id, St1} = new_id(St0),
+    {Mesh, St2} = mesh({hull, Children}, Env, St1),
+    St3 = add_node(#{id => Id, name => <<"hull">>, parent => Parent, mesh => Mesh,
+                     local => glp_mat:identity()}, St2),
+    {{prim, Id}, St3};
 object({object, Type, Ps, Children}, Parent, Env, St0) ->
     {Id, St1} = new_id(St0),
     case node_of(Type, Ps, Env) of
@@ -338,6 +347,8 @@ tessellate({cube, [SX, SY, SZ], Center}) ->
              {{0.0, 0.0, -1.0}, [{X0,Y0,Z0}, {X0,Y1,Z0}, {X1,Y1,Z0}, {X1,Y0,Z0}]},
              {{0.0, 0.0, 1.0},  [{X0,Y0,Z1}, {X1,Y0,Z1}, {X1,Y1,Z1}, {X0,Y1,Z1}]}],
     quads(Faces);
+tessellate({hull, Children}) ->
+    glp_hull:mesh(lists:append([corners(C, glp_mat:identity()) || C <- Children]));
 %% rings at the middle of (N+1) div 2 bands, a pole cap on each end
 tessellate({sphere, R, N}) ->
     Rings = (N + 1) div 2,
@@ -386,6 +397,24 @@ cap(R, Z, Ang, Nrm, Base, Dir) ->
                 down -> {Base, Base + J + 1, Base + J}
             end || J <- lists:seq(1, N - 2)],
     {Pos, lists:duplicate(N, Nrm), Tris}.
+
+%% the corners of an object's primitives, in the coordinates M is from;
+%% of a difference the body only (the hull of what is left is inside it)
+corners({object, difference, _Ps, [Body | _]}, M) ->
+    corners(Body, M);
+corners({object, Type, Ps, Children}, M) ->
+    case node_of(Type, Ps, #{color => ?DEFAULT_COLOR}) of
+        {group, _, Local, _, _} ->
+            M1 = glp_mat:mul(M, Local),
+            lists:append([corners(C, M1) || C <- Children]);
+        {prim, _, Geo} ->
+            {Pos, _, _} = tessellate(Geo),
+            [glp_mat:transform(M, P) || P <- Pos];
+        {unknown, _} when Type =:= hull ->
+            lists:append([corners(C, M) || C <- Children]);
+        {unknown, _} -> []
+    end;
+corners(_, _) -> [].
 
 quads(Faces) ->
     {Pos, Nrm, Tris, _} =

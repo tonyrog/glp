@@ -57,7 +57,20 @@ build(Scene = #{meshes := Meshes, materials := Mats0}, Opts) ->
           bbox => glp_scene:bbox(Scene1, [])},
     case maps:get(csg, Scene, []) of
         [] -> M;
-        _ -> M#{csg => glp_csg:init()}
+        _ -> csg_init(M)
+    end.
+
+%% CSG needs shaders and float framebuffers: without them the model is
+%% drawn without the booleans (every primitive whole), with a warning
+csg_init(M = #{scene := Scene}) ->
+    try glp_csg:init() of
+        Csg -> M#{csg => Csg}
+    catch
+        error:Why ->
+            W = lists:flatten(io_lib:format("CSG not available: ~P", [Why, 8])),
+            io:format("~s~n", [W]),
+            Ws = maps:get(warnings, Scene, []),
+            M#{scene => Scene#{warnings => Ws ++ [W], csg => []}}
     end.
 
 scene(#{scene := S}) -> S.
@@ -75,7 +88,7 @@ update(Model = #{gpu := Gpu0}, Scene = #{meshes := Meshes, materials := Mats}) -
     case {maps:get(csg, Scene, []), M} of
         {[], _} -> M;
         {_, #{csg := _}} -> M;
-        _ -> M#{csg => glp_csg:init()}
+        _ -> csg_init(M)
     end.
 
 %% one GL texture per image, shared by the materials that use it; a

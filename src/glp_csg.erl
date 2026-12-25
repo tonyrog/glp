@@ -22,6 +22,8 @@
 %%%
 %%%    Exact for convex primitives (cube, sphere, cylinder, and any
 %%%    affine image of them); the camera inside a primitive is not handled.
+%%%    GLSL 1.20 and GL 2.1 with framebuffer objects and float textures,
+%%%    so it also runs in the legacy context of macOS.
 %%% @end
 %%% Created : 25 Dec 2026 by Tony Rogvall <tony@rogvall.se>
 
@@ -37,6 +39,7 @@ init() ->
     Depth = program(surface_vs(), depth_fs()),
     Shade = program(surface_vs(), shade_fs()),
     Comp = program(quad_vs(), comp_fs()),
+    Loc = fun(P, Name) -> glp:getUniformLocation(P, Name) end,
     [Quad] = glp:genBuffers(1),
     glp:bindBuffer(?GL_ARRAY_BUFFER, Quad),
     glp:bufferData(?GL_ARRAY_BUFFER,
@@ -44,7 +47,10 @@ init() ->
                                 F <- [-1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0] >>),
                    ?GL_STATIC_DRAW),
     glp:bindBuffer(?GL_ARRAY_BUFFER, 0),
-    #{depth => Depth, shade => Shade, comp => Comp, quad => Quad, key => make_ref()}.
+    #{depth => Depth, shade => Shade, comp => Comp, quad => Quad, key => make_ref(),
+      shade_cand => Loc(Shade, "cand"), shade_size => Loc(Shade, "size"),
+      comp_color => Loc(Comp, "color"), comp_depth => Loc(Comp, "depth"),
+      comp_origin => Loc(Comp, "origin"), comp_size => Loc(Comp, "size")}.
 
 free(R = #{depth := D, shade := S, comp := C, quad := Q}) ->
     [glp:deleteProgram(P) || P <- [D, S, C]],
@@ -58,18 +64,20 @@ free(R = #{depth := D, shade := S, comp := C, quad := Q}) ->
 %% (glp_model's draws of the node's prims); Full: #{Id => Commands}, the
 %% normal drawing of the node (material and all).  -> commands
 render(_R, [], _Geo, _Full) -> [];
-render(R = #{comp := CP, quad := Quad}, Products, Geo, Full) ->
+render(R = #{comp := CP, quad := Quad, comp_color := LC, comp_depth := LD,
+              comp_origin := LO, comp_size := LS}, Products, Geo, Full) ->
     {VX, VY, VW, VH} = glp:getIntegerv(?GL_VIEWPORT),
     Prev = glp:getIntegerv(?GL_DRAW_FRAMEBUFFER_BINDING),
-    F = #{acc := Acc, color := Color, depth := Depth} = fbo(R, VW, VH),
+    F = #{acc := Acc, color := Color, depth := Depth, width := FW, height := FH} =
+        fbo(R, VW, VH),
     [{pushAttrib, ?GL_ENABLE_BIT bor ?GL_COLOR_BUFFER_BIT bor ?GL_DEPTH_BUFFER_BIT
       bor ?GL_STENCIL_BUFFER_BIT bor ?GL_POLYGON_BIT bor ?GL_VIEWPORT_BIT},
      {viewport, 0, 0, VW, VH},
      {bindFramebuffer, ?GL_FRAMEBUFFER, Acc},
      {depthMask, ?GL_TRUE},
      {colorMask, ?GL_TRUE, ?GL_TRUE, ?GL_TRUE, ?GL_TRUE},
-     {clearBufferfv, ?GL_COLOR, 0, {0.0, 0.0, 0.0, 0.0}},
-     {clearBufferfv, ?GL_DEPTH, 0, {1.0}},
+     {clearColor, 0.0, 0.0, 0.0, 0.0}, {clearDepth, 1.0},
+     {clear, ?GL_COLOR_BUFFER_BIT bor ?GL_DEPTH_BUFFER_BIT},
      {disable, ?GL_BLEND},
      {enable, ?GL_CULL_FACE}, {enable, ?GL_DEPTH_TEST},
      [product(P, Geo, Full, R, F) || P <- Products],
@@ -85,7 +93,8 @@ render(R = #{comp := CP, quad := Quad}, Products, Geo, Full) ->
      {activeTexture, ?GL_TEXTURE1}, {bindTexture, ?GL_TEXTURE_2D, Color},
      {activeTexture, ?GL_TEXTURE2}, {bindTexture, ?GL_TEXTURE_2D, Depth},
      {activeTexture, ?GL_TEXTURE0},
-     {uniform1i, 0, 1}, {uniform1i, 1, 2}, {uniform2i, 2, VX, VY},
+     {uniform1i, LC, 1}, {uniform1i, LD, 2}, {uniform2f, LO, float(VX), float(VY)},
+     {uniform2f, LS, float(FW), float(FH)},
      {bindBuffer, ?GL_ARRAY_BUFFER, Quad},
      {vertexPointer, 2, ?GL_FLOAT, 0, 0},
      {disableClientState, ?GL_NORMAL_ARRAY},
@@ -109,7 +118,8 @@ product(#{pos := Pos, neg := Neg}, Geo, Full, R, F) ->
 %% into the accumulation framebuffer where (and only where) it is that
 %% surface, nearest wins.  X is only ever compared with its own depth.
 candidate({X, XS}, Others, Geo, Full,
-          #{depth := DP, shade := SP}, #{scratch := Scratch, acc := Acc, cand := Cand}) ->
+          #{depth := DP, shade := SP, shade_cand := LC, shade_size := LS},
+          #{scratch := Scratch, acc := Acc, cand := Cand, width := FW, height := FH}) ->
     NNeg = length([1 || {_, neg} <- Others]),
     NPos = length(Others) - NNeg,
     XFace = case XS of pos -> ?GL_BACK; neg -> ?GL_FRONT end,   %% the face culled
@@ -120,7 +130,8 @@ candidate({X, XS}, Others, Geo, Full,
      {clearStencil, NNeg},
      {clear, ?GL_DEPTH_BUFFER_BIT bor ?GL_STENCIL_BUFFER_BIT},
      {colorMask, ?GL_TRUE, ?GL_TRUE, ?GL_TRUE, ?GL_TRUE},
-     {clearBufferfv, ?GL_COLOR, 0, {1.0, 1.0, 1.0, 1.0}},
+     {clearColor, 1.0, 1.0, 1.0, 1.0},
+     {clear, ?GL_COLOR_BUFFER_BIT},
      %% the candidate surface, depth only
      {colorMask, ?GL_FALSE, ?GL_FALSE, ?GL_FALSE, ?GL_FALSE},
      {depthFunc, ?GL_LESS},
@@ -152,7 +163,7 @@ candidate({X, XS}, Others, Geo, Full,
      {useProgram, SP},
      {activeTexture, ?GL_TEXTURE1}, {bindTexture, ?GL_TEXTURE_2D, Cand},
      {activeTexture, ?GL_TEXTURE0},
-     {uniform1i, 0, 1},
+     {uniform1i, LC, 1}, {uniform2f, LS, float(FW), float(FH)},
      {cullFace, XFace},
      maps:get(X, Full, []),
      {activeTexture, ?GL_TEXTURE1}, {bindTexture, ?GL_TEXTURE_2D, 0},
@@ -177,7 +188,8 @@ primitive(#{ebo := Ebo, itype := Type, count := N}) ->
      {bindBuffer, ?GL_ELEMENT_ARRAY_BUFFER, 0}].
 
 %% ---------------------------------------------------------------------
-%% framebuffers: scratch (cand R32F, depth + stencil) and accumulation
+%% framebuffers: scratch (cand RGBA32F, R used, as R32F is GL 3 or
+%% ARB_texture_rg; depth + stencil) and accumulation
 %% (colour RGBA8, depth texture), the same size
 %% ---------------------------------------------------------------------
 
@@ -201,7 +213,7 @@ new_fbo(W, H) ->
                    {texParameteri, ?GL_TEXTURE_2D, ?GL_TEXTURE_MIN_FILTER, ?GL_NEAREST},
                    {texParameteri, ?GL_TEXTURE_2D, ?GL_TEXTURE_MAG_FILTER, ?GL_NEAREST}]
           end,
-    glp:exec([Tex(Cand, ?GL_R32F, ?GL_RED, ?GL_FLOAT),
+    glp:exec([Tex(Cand, ?GL_RGBA32F, ?GL_RGBA, ?GL_FLOAT),
               Tex(Color, ?GL_RGBA8, ?GL_RGBA, ?GL_UNSIGNED_BYTE),
               Tex(Depth, ?GL_DEPTH_COMPONENT24, ?GL_DEPTH_COMPONENT, ?GL_UNSIGNED_INT),
               {bindTexture, ?GL_TEXTURE_2D, 0},
@@ -212,7 +224,11 @@ new_fbo(W, H) ->
     glp:exec([{bindFramebuffer, ?GL_FRAMEBUFFER, Scratch},
               {framebufferTexture2D, ?GL_FRAMEBUFFER, ?GL_COLOR_ATTACHMENT0,
                ?GL_TEXTURE_2D, Cand, 0},
-              {framebufferRenderbuffer, ?GL_FRAMEBUFFER, ?GL_DEPTH_STENCIL_ATTACHMENT,
+              %% packed depth stencil, attached twice (GL 2.1 + FBO has no
+              %% DEPTH_STENCIL_ATTACHMENT)
+              {framebufferRenderbuffer, ?GL_FRAMEBUFFER, ?GL_DEPTH_ATTACHMENT,
+               ?GL_RENDERBUFFER, DS},
+              {framebufferRenderbuffer, ?GL_FRAMEBUFFER, ?GL_STENCIL_ATTACHMENT,
                ?GL_RENDERBUFFER, DS}]),
     S1 = glp:checkFramebufferStatus(?GL_FRAMEBUFFER),
     glp:exec([{bindFramebuffer, ?GL_FRAMEBUFFER, Acc},
@@ -239,10 +255,10 @@ free_fbo(#{scratch := S, acc := A, cand := C, color := Co, depth := D, ds := DS}
 %% ---------------------------------------------------------------------
 
 surface_vs() -> "
-#version 330 compatibility
+#version 120
 invariant gl_Position;
-out vec3 n;
-out vec3 v;
+varying vec3 n;
+varying vec3 v;
 void main() {
     n = gl_NormalMatrix * gl_Normal;
     v = vec3(gl_ModelViewMatrix * gl_Vertex);
@@ -251,22 +267,22 @@ void main() {
 ".
 
 depth_fs() -> "
-#version 330 compatibility
-layout(location = 0) out float depth;
-void main() { depth = gl_FragCoord.z; }
+#version 120
+void main() { gl_FragColor = vec4(gl_FragCoord.z); }
 ".
 
 %% X where it is the product's surface, with the light of the fixed
 %% function state (lights 0 and 1, the material, two sided: a cut face
-%% is the back of what cut it)
+%% is the back of what cut it).  size: of the framebuffer textures, a
+%% pixel centre (gl_FragCoord) over it is that texel exactly (NEAREST)
 shade_fs() -> "
-#version 330 compatibility
-#extension GL_ARB_explicit_uniform_location : require
-layout(location = 0) uniform sampler2D cand;
-in vec3 n;
-in vec3 v;
+#version 120
+uniform sampler2D cand;
+uniform vec2 size;
+varying vec3 n;
+varying vec3 v;
 void main() {
-    float d = texelFetch(cand, ivec2(gl_FragCoord.xy), 0).r;
+    float d = texture2D(cand, gl_FragCoord.xy / size).r;
     if (d >= 1.0 || abs(gl_FragCoord.z - d) > 1.0e-6) discard;
     vec3 N = normalize(gl_FrontFacing ? n : -n);
     vec3 E = normalize(-v);
@@ -288,22 +304,22 @@ void main() {
 ".
 
 quad_vs() -> "
-#version 330 compatibility
+#version 120
 void main() { gl_Position = vec4(gl_Vertex.xy, 0.0, 1.0); }
 ".
 
 %% the accumulation into the target: its colour at its depth
 comp_fs() -> "
-#version 330 compatibility
-#extension GL_ARB_explicit_uniform_location : require
-layout(location = 0) uniform sampler2D color;
-layout(location = 1) uniform sampler2D depth;
-layout(location = 2) uniform ivec2 origin;
+#version 120
+uniform sampler2D color;
+uniform sampler2D depth;
+uniform vec2 origin;
+uniform vec2 size;
 void main() {
-    ivec2 p = ivec2(gl_FragCoord.xy) - origin;
-    float d = texelFetch(depth, p, 0).r;
+    vec2 p = (gl_FragCoord.xy - origin) / size;
+    float d = texture2D(depth, p).r;
     if (d >= 1.0) discard;
-    gl_FragColor = texelFetch(color, p, 0);
+    gl_FragColor = texture2D(color, p);
     gl_FragDepth = d;
 }
 ".
