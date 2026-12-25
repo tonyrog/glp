@@ -24,9 +24,13 @@
 %%%
 %%% The vertex and normal arrays must be enabled (glEnableClientState).
 %%%
+%%% A scene with CSG products (csg => [#{pos, neg}], OpenSCAD) draws them
+%%% with glp_csg; render(Model, #{csg => false}) draws every primitive
+%%% whole instead (for wireframe).
+%%%
 %%% Opts for load/2: texture_path => [Dir], up => y | z (see glp_scene).
 -module(glp_model).
--export([load/1, load/2, build/1, build/2, render/2, render_pick/2, free/1]).
+-export([load/1, load/2, build/1, build/2, update/2, render/2, render_pick/2, free/1]).
 -export([bbox/1, bbox/2, node_names/1, info/1, frames/1, triangles/1, scene/1]).
 
 -include("../include/gl.hrl").
@@ -34,7 +38,7 @@
 load(File) -> load(File, #{}).
 
 load(File, Opts) ->
-    case glp_scene:load(File, maps:with([up], Opts)) of
+    case glp_scene:load(File, maps:with([up, t], Opts)) of
         {ok, Scene} ->
             Dirs = [filename:dirname(File) | maps:get(texture_path, Opts, [])],
             {ok, build(Scene, Opts#{texture_path => Dirs})};
@@ -49,10 +53,30 @@ build(Scene = #{meshes := Meshes, materials := Mats0}, Opts) ->
         load_textures(Mats0, maps:get(texture_path, Opts, [])),
     Gpu = maps:map(fun(_Name, Mesh) -> build_mesh(Mesh, Mats) end, Meshes),
     Scene1 = Scene#{warnings => maps:get(warnings, Scene, []) ++ Warnings},
-    #{scene => Scene1, gpu => Gpu, textures => Textures,
-      bbox => glp_scene:bbox(Scene1, [])}.
+    M = #{scene => Scene1, gpu => Gpu, textures => Textures,
+          bbox => glp_scene:bbox(Scene1, [])},
+    case maps:get(csg, Scene, []) of
+        [] -> M;
+        _ -> M#{csg => glp_csg:init()}
+    end.
 
 scene(#{scene := S}) -> S.
+
+%% a new scene for the model (an animation step): the meshes it shares
+%% with the old one, by name, keep their buffers, the others are
+%% uploaded or freed.  The bounding box stays, so the camera does not
+%% jump.  No textures (the scad scenes have none).
+update(Model = #{gpu := Gpu0}, Scene = #{meshes := Meshes, materials := Mats}) ->
+    Keep = maps:with(maps:keys(Meshes), Gpu0),
+    New = maps:map(fun(_Name, Mesh) -> build_mesh(Mesh, Mats) end,
+                   maps:without(maps:keys(Gpu0), Meshes)),
+    delete_buffers(maps:without(maps:keys(Meshes), Gpu0)),
+    M = Model#{scene => Scene, gpu => maps:merge(Keep, New)},
+    case {maps:get(csg, Scene, []), M} of
+        {[], _} -> M;
+        {_, #{csg := _}} -> M;
+        _ -> M#{csg => glp_csg:init()}
+    end.
 
 %% one GL texture per image, shared by the materials that use it; a
 %% material gets tex => TexId when its image could be loaded
@@ -116,16 +140,23 @@ bbox(Model, Hide) when Hide =:= []; Hide =:= #{} -> bbox(Model);
 bbox(#{scene := S}, Hide) -> glp_scene:bbox(S, Hide).
 
 free(Model = #{gpu := Gpu}) ->
+    case Model of
+        #{csg := Csg} -> glp_csg:free(Csg);
+        _ -> ok
+    end,
+    delete_buffers(Gpu),
+    case [Id || {ok, Id} <- maps:values(maps:get(textures, Model, #{}))] of
+        [] -> ok;
+        Ids -> glp:deleteTextures(Ids)
+    end.
+
+delete_buffers(Gpu) ->
     Bufs = lists:append([[Vbo | [E || E <- [Ebo], E =/= none]]
                          || Draws <- maps:values(Gpu),
                             #{vbo := Vbo, ebo := Ebo} <- Draws]),
     case Bufs of
         [] -> ok;
         _ -> glp:deleteBuffers(Bufs)
-    end,
-    case [Id || {ok, Id} <- maps:values(maps:get(textures, Model, #{}))] of
-        [] -> ok;
-        Ids -> glp:deleteTextures(Ids)
     end.
 
 %% ---------------------------------------------------------------------
@@ -189,10 +220,23 @@ material_cmds(#{ambient := {AR, AG, AB}, diffuse := {DR, DG, DB},
 %% ---------------------------------------------------------------------
 
 render(Model, Opts) ->
-    Draws = [{D, MM} || {_Node, D, MM} <- draws(Model, Opts)],
+    All = draws(Model, Opts),
+    {Products, CsgIds} = products(Model, All, Opts),
+    Draws = [{D, MM} || {#{id := Id}, D, MM} <- All, not maps:is_key(Id, CsgIds)],
     Opaque = [draw(D, MM) || {D = #{transparent := false}, MM} <- Draws],
     Transp = [draw(D, MM) || {D = #{transparent := true}, MM} <- Draws],
     [Opaque,
+     case Products of
+         [] -> [];
+         _ ->
+             ByNode = lists:foldl(fun({#{id := Id}, D, MM}, Acc) ->
+                                          maps:update_with(Id, fun(L) -> L ++ [{D, MM}] end,
+                                                           [{D, MM}], Acc)
+                                  end, #{}, [X || X = {#{id := Id}, _, _} <- All,
+                                                  maps:is_key(Id, CsgIds)]),
+             Full = maps:map(fun(_Id, Ds) -> [draw(D, MM) || {D, MM} <- Ds] end, ByNode),
+             glp_csg:render(maps:get(csg, Model), Products, ByNode, Full)
+     end,
      case Transp of
          [] -> [];
          _ -> [{enable, ?GL_BLEND},
@@ -200,6 +244,28 @@ render(Model, Opts) ->
                {depthMask, false}, Transp, {depthMask, true},
                {disable, ?GL_BLEND}]
      end].
+
+%% the CSG products of the visible nodes (a hidden positive takes its
+%% product away, a hidden negative cuts nothing) and #{Id => pos | neg}
+%% of the nodes in them
+products(#{csg := _, scene := #{csg := Ps}}, All, Opts) ->
+    case maps:get(csg, Opts, true) of
+        false -> {[], #{}};
+        true ->
+            Visible = maps:from_list([{Id, true} || {#{id := Id}, _, _} <- All]),
+            V = fun(Id) -> maps:is_key(Id, Visible) end,
+            Ps1 = [#{pos => Pos, neg => [N || N <- Neg, V(N)]}
+                   || #{pos := Pos, neg := Neg} <- Ps, lists:all(V, Pos)],
+            Ids = lists:foldl(fun(#{pos := Pos, neg := Neg}, Acc) ->
+                                      Acc1 = maps:merge(Acc, maps:from_list([{N, neg} || N <- Neg])),
+                                      maps:merge(Acc1, maps:from_list([{P, pos} || P <- Pos]))
+                              end, #{}, Ps1),
+            %% a cutting node that no visible product uses is still out
+            Cut = maps:from_list([{N, neg} || #{neg := Neg} <- Ps, N <- Neg,
+                                              not maps:is_key(N, Ids)]),
+            {Ps1, maps:merge(Cut, Ids)}
+    end;
+products(_Model, _All, _Opts) -> {[], #{}}.
 
 %% {Node, Draw, Matrix} of the visible nodes at the frame
 draws(#{scene := Scene, gpu := Gpu}, Opts) ->
@@ -227,7 +293,9 @@ draws(#{scene := Scene, gpu := Gpu}, Opts) ->
 %% with Code = R bsl 16 + G bsl 8 + B of the pixel (0 is nothing).  The
 %% caller turns off lighting, texturing and blending.
 render_pick(Model, Opts) ->
-    Draws = draws(Model, Opts),
+    {_, CsgIds} = products(Model, draws(Model, Opts), Opts),
+    Draws = [X || X = {#{id := Id}, _, _} <- draws(Model, Opts),
+                  maps:get(Id, CsgIds, pos) =:= pos],
     Ids = lists:usort([maps:get(id, N) || {N, _, _} <- Draws]),
     Codes = maps:from_list(lists:zip(Ids, lists:seq(1, length(Ids)))),
     Cmds = [begin

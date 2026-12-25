@@ -7,6 +7,7 @@
 %%%   .3ds              glp_3ds    keyframer, pivots, animation
 %%%   .glb .gltf        glp_gltf
 %%%   .obj .bzw         glp_e3d    via the wings e3d importers
+%%%   .scad             glp_scad   OpenSCAD, evaluated with scad
 %%%
 %%% Coordinates are Z up: an importer tells the file's up axis
 %%% (up => y | z, glTF and e3d are Y up), load/2 then puts a root node
@@ -46,7 +47,7 @@
 -export([default_material/0, material/1]).
 -export([soup/5, positions_bbox/1, f32/1]).
 
-extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw"].
+extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw", ".scad"].
 
 importer(File) ->
     case string:lowercase(filename:extension(File)) of
@@ -55,6 +56,7 @@ importer(File) ->
         ".gltf" -> glp_gltf;
         ".obj" -> glp_e3d;
         ".bzw" -> glp_e3d;
+        ".scad" -> glp_scad;
         Ext -> {error, {unknown_format, Ext}}
     end.
 
@@ -64,7 +66,11 @@ load(File, Opts) ->
     case importer(File) of
         {error, _} = E -> E;
         Mod ->
-            case Mod:scene(File) of
+            Res = case Mod of
+                      glp_scad -> glp_scad:scene(File, maps:without([up], Opts));
+                      _ -> Mod:scene(File)
+                  end,
+            case Res of
                 {ok, Scene} ->
                     Up = maps:get(up, Opts, maps:get(up, Scene, z)),
                     {ok, z_up(Scene#{up => Up})};

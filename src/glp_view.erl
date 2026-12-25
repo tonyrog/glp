@@ -14,6 +14,10 @@
 %%%   animate => fun(NodeName, T) -> Matrix | identity end
 %%%              (default: gauge needles swing, clock hands turn)
 %%%   t       => T            time for snapshot/3
+%%%   period  => S            an OpenSCAD file that uses $t: seconds for
+%%%                           $t to go from 0 to 1 (default 10)
+%%%   steps   => N            ... in N steps, the file is evaluated again
+%%%                           at each (default 200)
 %%%   texture_path => [Dir]   where to look for texture maps after the
 %%%                           model's own directory
 %%%   window  => epx | glp    window system (default epx, glp = the
@@ -263,7 +267,7 @@ open(File, S) ->
                     hide => maps:get(hide, maps:get(opts, S), [])}),
             [io:format("  unresolved in the rig: ~p~n", [U]) || U <- maps:get(unres, S1)],
             [io:format("  unresolved hidden: ~p~n", [U]) || U <- maps:get(hid_unres, S1)],
-            {ok, frame_model(S1)};
+            {ok, scad_anim(frame_model(S1))};
         Error ->
             io:format("~s: ~p~n", [File, Error]),
             Error
@@ -366,12 +370,38 @@ advance(S = #{t := T, spin := Spin, azim := A, opts := Opts}, Dt) ->
              true -> A + maps:get(spin, Opts, 20.0) * Dt;
              false -> A
          end,
-    S1 = S#{t => T + Dt, azim => A1},
+    S1 = scad_anim(S#{t => T + Dt, azim => A1}),
     case S1 of
         #{rig := Rig, rig_run := Run} ->
             S1#{rig_run => glp_rig:advance(Run, Rig, T + Dt)};
         _ -> S1
     end.
+
+%% an OpenSCAD file that uses $t: evaluated again when $t (the time, in
+%% steps) changes; the meshes that stay the same keep their buffers
+scad_anim(S = #{model := Model, file := File, t := T, opts := Opts}) ->
+    case glp_model:scene(Model) of
+        #{animated := true, t := T0, meshes := Cache} ->
+            Period = maps:get(period, Opts, 10.0),
+            Steps = maps:get(steps, Opts, 200),
+            Tt = math:floor(frac(T / Period) * Steps) / Steps,
+            case Tt == T0 of
+                true -> S;
+                false ->
+                    case glp_scad:scene(File, #{t => Tt, cache => Cache}) of
+                        {ok, Scene} ->
+                            M1 = glp_model:update(Model, Scene),
+                            S#{model => M1, tris => glp_model:triangles(M1)};
+                        Error ->
+                            io:format("~s at $t = ~w: ~p~n", [File, Tt, Error]),
+                            %% not again until the next step
+                            Sc = glp_model:scene(Model),
+                            S#{model => Model#{scene => Sc#{t => Tt}}}
+                    end
+            end;
+        _ -> S
+    end;
+scad_anim(S) -> S.
 
 fps(S = #{fps := {T0, N, Fps}}, Now) when Now - T0 < 500 ->
     S#{fps => {T0, N + 1, Fps}};
@@ -1246,7 +1276,8 @@ scene(S = #{model := Model}) ->
          false -> []
      end,
      glp_model:render(Model, #{frame => Frame, hide => hidden(S),
-                               override => {node, Override}, world => rig_worlds(S)}),
+                               override => {node, Override}, world => rig_worlds(S),
+                               csg => not maps:get(wire, S)}),
      {polygonMode, ?GL_FRONT_AND_BACK, ?GL_FILL}].
 
 %% projection (ends in modelview, identity), view transform, the frame
