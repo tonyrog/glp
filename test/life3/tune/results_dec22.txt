@@ -1,0 +1,78 @@
+default	s1	10.7	% 1
+default	s2	3.8	% 1
+default	s3	146.3	timeout
+default	s5	1.5	% 1
+default	s8	143.3	timeout
+s1 + z-r rc1e4	s1	4.0	% 1
+s1 + z-r rc1e4	s2	14.1	% 1
+s1 + z-r rc1e4	s3	45.8	% 1
+s1 + z-r rc1e4	s5	9.9	% 1
+s1 + z-r rc1e4	s8	129.8	timeout
+z-r rc1e3 r:rand	s1	4.3	% 1
+z-r rc1e3 r:rand	s2	21.0	% 1
+z-r rc1e3 r:rand	s3	30.6	% 1
+z-r rc1e3 r:rand	s5	1.7	% 1
+z-r rc1e3 r:rand	s8	139.8	timeout
+z-r rc1e3 r:rank,rand+sat1	s1	1.7	% 1
+z-r rc1e3 r:rank,rand+sat1	s2	6.7	% 1
+z-r rc1e3 r:rank,rand+sat1	s3	75.8	% 1
+z-r rc1e3 r:rank,rand+sat1	s5	1.9	% 1
+z-r rc1e3 r:rank,rand+sat1	s8	3.2	% 1
+z-r rc1e3 r:sat1	s1	6.4	% 1
+z-r rc1e3 r:sat1	s2	121.1	timeout
+z-r rc1e3 r:sat1	s3	122.0	timeout
+z-r rc1e3 r:sat1	s5	1.6	% 1
+z-r rc1e3 r:sat1	s8	120.9	timeout
+z-r rc1e3	s1	5.0	% 1
+z-r rc1e3	s2	32.8	% 1
+z-r rc1e3	s3	18.5	% 1
+z-r rc1e3	s5	2.1	% 1
+z-r rc1e3	s8	142.0	timeout
+z-r rc1e4	s1	4.1	% 1
+z-r rc1e4	s2	133.3	timeout
+z-r rc1e4	s3	43.1	% 1
+z-r rc1e4	s5	2.1	% 1
+z-r rc1e4	s8	78.4	% 1
+z-r rc1e5	s1	4.5	% 1
+z-r rc1e5	s2	142.7	timeout
+z-r rc1e5	s3	55.7	% 1
+z-r rc1e5	s5	2.2	% 1
+z-r rc1e5	s8	143.4	timeout
+z-r rc300	s1	7.2	% 1
+z-r rc300	s2	94.3	% 1
+z-r rc300	s3	50.8	% 1
+z-r rc300	s5	3.3	% 1
+z-r rc300	s8	132.5	timeout
+z-r ri0.05 again	s1	17.4	% 1
+z-r ri0.05 again	s2	68.2	% 1
+z-r ri0.05 again	s3	8.7	% 1
+z-r ri0.05 again	s5	1.8	% 1
+z-r ri0.05 again	s8	131.8	timeout
+z-r ri0.05 r:rand	s1	13.3	% 1
+z-r ri0.05 r:rand	s2	134.7	timeout
+z-r ri0.05 r:rand	s3	9.5	% 1
+z-r ri0.05 r:rand	s5	2.1	% 1
+z-r ri0.05 r:rand	s8	135.6	timeout
+z-r ri0.05 r:sat1	s1	15.4	% 1
+z-r ri0.05 r:sat1	s2	120.9	timeout
+z-r ri0.05 r:sat1	s3	121.7	timeout
+z-r ri0.05 r:sat1	s5	2.5	% 1
+z-r ri0.05 r:sat1	s8	120.7	timeout
+z-r ri0.05	s1	21.5	% 1
+z-r ri0.05	s2	32.2	% 1
+z-r ri0.05	s3	46.8	% 1
+z-r ri0.05	s5	2.3	% 1
+z-r ri0.05	s8	63.5	% 1
+z-r ri0.2	s1	15.4	% 1
+z-r ri0.2	s2	38.5	% 1
+z-r ri0.2	s3	13.8	% 1
+z-r ri0.2	s5	2.1	% 1
+z-r ri0.2	s8	137.9	timeout
+z-r	s1	4.5	% 1
+z-r	s2	151.4	timeout
+z-r	s3	94.0	% 1
+z-r	s5	2.1	% 1
+z-r	s8	54.3	% 1
+win ri0.05	g4555	602.1	timeout
+win rc1e3	g4555	602.7	timeout
+win rc300	g4555	602.7	timeout

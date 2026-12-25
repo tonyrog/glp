@@ -1,0 +1,15 @@
+// 3D Life, rule S lo..hi / B b (26 neighbours): a pattern in an n^3 box
+// that after p generations is itself again, moved by (dx,dy,dz).
+// bindings: n p dx dy dz lo hi b
+
+define C(t,x,y,z) [SUM u=-1..1, v=-1..1, w=-1..1, u!=0 || v!=0 || w!=0]
+                      S(t,x+u,y+v,z+w) ;
+define SURV(t,x,y,z) (C(t,x,y,z) >= lo && C(t,x,y,z) <= hi) ;
+define NEXT(t,x,y,z) (S(t,x,y,z) & SURV(t,x,y,z)) | (!S(t,x,y,z) & (C(t,x,y,z) == b)) ;
+
+// outside the box: dead, always
+[ALL t=0..p, x=-2..(n+1), y=-2..(n+1), z=-2..(n+1),
+     x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n] !S(t,x,y,z) &
+[ALL t=0..(p-1), x=-1..n, y=-1..n, z=-1..n] (S(t+1,x,y,z) <-> NEXT(t,x,y,z)) &
+[ALL x=-1..n, y=-1..n, z=-1..n] (S(p,x+dx,y+dy,z+dz) <-> S(0,x,y,z)) &
+[ANY x=0..(n-1), y=0..(n-1), z=0..(n-1)] S(0,x,y,z)

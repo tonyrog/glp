@@ -205,11 +205,11 @@ node_of(cube, Ps, _Env) ->
     Center = get(center, Ps) =:= true,
     {prim, label("cube", Size), {cube, Size, Center}};
 node_of(sphere, Ps, _Env) ->
-    R = float(get(r, Ps)),
+    R = getf(r, Ps, 1.0),
     N = fragments(R, Ps),
     {prim, iolist_to_binary(io_lib:format("sphere r=~s", [num(R)])), {sphere, R, N}};
 node_of(cylinder, Ps, _Env) ->
-    H = float(get(h, Ps)), R1 = float(get(r1, Ps)), R2 = float(get(r2, Ps)),
+    H = getf(h, Ps, 1.0), R1 = getf(r1, Ps, 1.0), R2 = getf(r2, Ps, 1.0),
     Center = get(center, Ps) =:= true,
     N = fragments(max(R1, R2), Ps),
     Name = case R1 == R2 of
@@ -243,6 +243,13 @@ rotation(_, _) ->
 apply_vec(F, [X, Y, Z]) -> F(X, Y, Z).
 
 get(K, Ps) -> proplists:get_value(K, Ps, undef).
+
+%% a number parameter as a float, Default when it is not a number
+getf(K, Ps, Default) ->
+    case get(K, Ps) of
+        X when is_number(X) -> float(X);
+        _ -> Default
+    end.
 
 %% a number or vector parameter as [X,Y,Z] floats (missing parts: Default)
 vec3(N, _D) when is_number(N) -> [float(N), float(N), float(N)];

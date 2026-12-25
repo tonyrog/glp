@@ -1,0 +1,35 @@
+// 3D Life, rule S lo..hi / B b: a pattern in an n^3 box that after p
+// generations is itself again, moved by (dx,dy,dz).
+// bindings: n p dx dy dz lo hi b
+//
+// The count is built once per cell and generation, as a sequential
+// counter over the 27 cells of the 3x3x3 block (the cell itself
+// included, so no hole in the index: i -> (i%3-1, i/3%3-1, i/9-1)).
+// R(t,x,y,z,i,j): at least j alive among the first i of the block.
+// With T = the block count, the rules are
+//   survive: alive and lo+1 <= T <= hi+1      birth: dead and T == b
+
+define X(t,x,y,z,i) S(t, x + i%3 - 1, y + (i/3)%3 - 1, z + i/9 - 1) ;
+define GE(t,x,y,z,j) R(t,x,y,z,27,j) ;
+
+// the counter: K levels are enough (the largest test is >= hi+2)
+[ALL t=0..(p-1), x=-1..n, y=-1..n, z=-1..n, i=1..27, j=1..(max(hi+2,b+1))]
+    (R(t,x,y,z,i,j) <-> (R(t,x,y,z,i-1,j) | (R(t,x,y,z,i-1,j-1) & X(t,x,y,z,i-1)))) &
+[ALL t=0..(p-1), x=-1..n, y=-1..n, z=-1..n, i=0..27] R(t,x,y,z,i,0) &
+[ALL t=0..(p-1), x=-1..n, y=-1..n, z=-1..n, j=1..(max(hi+2,b+1))] !R(t,x,y,z,0,j) &
+
+// the rule
+[ALL t=0..(p-1), x=-1..n, y=-1..n, z=-1..n]
+    (S(t+1,x,y,z) <->
+        ((S(t,x,y,z) & GE(t,x,y,z,lo+1) & !GE(t,x,y,z,hi+2)) |
+         (!S(t,x,y,z) & GE(t,x,y,z,b) & !GE(t,x,y,z,b+1)))) &
+
+// outside the box: dead, always
+[ALL t=0..p, x=-2..(n+1), y=-2..(n+1), z=-2..(n+1),
+     x < 0 || y < 0 || z < 0 || x >= n || y >= n || z >= n] !S(t,x,y,z) &
+
+// periodic, moved
+[ALL x=-1..n, y=-1..n, z=-1..n] (S(p,x+dx,y+dy,z+dz) <-> S(0,x,y,z)) &
+
+// not empty
+[ANY x=0..(n-1), y=0..(n-1), z=0..(n-1)] S(0,x,y,z)

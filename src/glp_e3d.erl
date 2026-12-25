@@ -42,6 +42,7 @@ load(Filename) ->
             ".obj" -> e3d_obj:import(Filename);
             ".3ds" -> e3d_tds:import(Filename);
             ".tds" -> e3d_tds:import(Filename);
+            ".stl" -> e3d_stl:import(Filename);
             Ext -> {error, {unknown_format, Ext}}
         end
     catch

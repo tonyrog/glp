@@ -47,28 +47,29 @@
 -export([default_material/0, material/1]).
 -export([soup/5, positions_bbox/1, f32/1]).
 
-extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw", ".scad"].
+extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw", ".stl", ".scad"].
 
-importer(File) ->
-    case string:lowercase(filename:extension(File)) of
+importer(Filename) ->
+    case string:lowercase(filename:extension(Filename)) of
         ".3ds" -> glp_3ds;
         ".glb" -> glp_gltf;
         ".gltf" -> glp_gltf;
+        ".stl" -> glp_e3d;
         ".obj" -> glp_e3d;
         ".bzw" -> glp_e3d;
         ".scad" -> glp_scad;
         Ext -> {error, {unknown_format, Ext}}
     end.
 
-load(File) -> load(File, #{}).
+load(Filename) -> load(Filename, #{}).
 
-load(File, Opts) ->
-    case importer(File) of
+load(Filename, Opts) ->
+    case importer(Filename) of
         {error, _} = E -> E;
         Mod ->
             Res = case Mod of
-                      glp_scad -> glp_scad:scene(File, maps:without([up], Opts));
-                      _ -> Mod:scene(File)
+                      glp_scad -> glp_scad:scene(Filename, maps:without([up], Opts));
+                      _ -> Mod:scene(Filename)
                   end,
             case Res of
                 {ok, Scene} ->

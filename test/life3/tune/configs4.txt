@@ -1,0 +1,3 @@
+win rc1e3|sat bj -z r --restart-counter 1000 --restart 'order --sort rank,random | saturate -k 1 -l 1 | skip'
+win ri0.05|sat bj -z r --restart-interval 0.05 --restart 'order --sort rank,random | saturate -k 1 -l 1 | skip'
+win rc300|sat bj -z r --restart-counter 300 --restart 'order --sort rank,random | saturate -k 1 -l 1 | skip'

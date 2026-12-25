@@ -1,0 +1,5 @@
+z-r rc1e3 r:sat1|sat bj -z r --restart-counter 1000 --restart 'saturate -k 1 -l 1 | skip'
+z-r rc1e3 r:rand|sat bj -z r --restart-counter 1000 --restart 'order --sort random | skip'
+z-r rc1e3 r:rank,rand+sat1|sat bj -z r --restart-counter 1000 --restart 'order --sort rank,random | saturate -k 1 -l 1 | skip'
+z-r rc300|sat bj -z r --restart-counter 300
+z-r ri0.05|sat bj -z r --restart-interval 0.05

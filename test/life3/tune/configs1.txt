@@ -1,0 +1,7 @@
+default|sat bj
+z-r|sat bj -z r
+z-r rc1e3|sat bj -z r --restart-counter 1000
+z-r rc1e4|sat bj -z r --restart-counter 10000
+z-r rc1e5|sat bj -z r --restart-counter 100000
+z-r ri0.2|sat bj -z r --restart-interval 0.2
+s1 + z-r rc1e4|sat s -k 1 -l 1 bj -z r --restart-counter 10000
