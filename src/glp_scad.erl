@@ -18,6 +18,14 @@
 %%%    on the GPU, the other primitives as usual.  The surfaces a
 %%%    difference cuts get the colour of what cut them, as in OpenSCAD.
 %%%
+%%%    2D: square, circle and polygon in a linear_extrude or
+%%%    rotate_extrude are extruded one by one (the transforms between
+%%%    them and the extrusion taken into their points, so twist and
+%%%    scale are right), and the 2D booleans become the same booleans of
+%%%    the extruded shapes: extrusion maps the plane one to one, so
+%%%    extrude(A - B) = extrude(A) - extrude(B).  A 2D shape outside an
+%%%    extrusion is a plate 1 thick, as in OpenSCAD's preview.
+%%%
 %%%    Animation: scene(File, #{t => T}) evaluates with $t = T (0..1),
 %%%    and #{cache => Meshes} (the meshes of an earlier scene) reuses the
 %%%    meshes that did not change, by name (a hash of the geometry and
@@ -47,7 +55,7 @@ scene(File, Opts) ->
         _ ->
             T = maps:get(t, Opts, 0.0),
             Defs = [{d, "$t", float_to_list(float(T), [{decimals, 10}, compact])}],
-            try scad_eval:file(File, Defs) of
+            try eval(File, Defs) of
                 Objs when is_list(Objs) ->
                     Scene = to_scene(Objs, maps:get(cache, Opts, #{})),
                     {ok, Scene#{animated => animated(File), t => T}};
@@ -57,6 +65,29 @@ scene(File, Opts) ->
                 C:R -> {error, {scad, C, R}}
             end
     end.
+
+eval(File, Defs) ->
+    case string:lowercase(filename:extension(File)) of
+        ".dxf" -> scad_eval:string(dxf_source(File), [{filename, File} | Defs]);
+        _ -> scad_eval:file(File, Defs)
+    end.
+
+%% a DXF file: each layer a plate 1 thick, in a colour of its own, the
+%% layers 2 apart (layer 0 at the bottom)
+dxf_source(File) ->
+    Name = filename:basename(File),
+    Layers = lists:usort([L || {T, Cs} <- scad_dxf:entities(File),
+                               T =/= 'DIMENSION',
+                               L <- [proplists:get_value(8, Cs)], is_binary(L)]),
+    Colors = ["SteelBlue", "Orange", "SeaGreen", "Tomato", "Gold", "MediumPurple",
+              "Turquoise", "HotPink", "YellowGreen", "Peru"],
+    Ls = case Layers of [] -> [<<"0">>]; _ -> Layers end,
+    lists:flatten(
+      ["$fn = 48;\n" |
+       [io_lib:format("translate([0,0,~w]) color(\"~s\") linear_extrude(1) "
+                      "import(file = \"~s\", layer = \"~s\");\n",
+                      [2 * I, lists:nth(I rem length(Colors) + 1, Colors), Name, L])
+        || {I, L} <- lists:zip(lists:seq(0, length(Ls) - 1), Ls)]]).
 
 %% ---------------------------------------------------------------------
 %% the object tree to nodes
@@ -99,6 +130,11 @@ to_scene(Objs, Cache) ->
 %% hull(): one primitive, the convex hull of its children's corners in
 %% its own coordinates (the key of its mesh is the children, so it is
 %% made once in an animation where only its placement changes)
+%% in an extrusion (Env x2d => {Opts, M}): a hull of 2D shapes is a 2D
+%% shape, their convex hull
+object({object, hull, _Ps, Children}, Parent, Env = #{x2d := {_X, M}}, St0) ->
+    Points = lists:append([points2d(C, M) || C <- Children]),
+    shape(<<"hull">>, [glp_poly:hull(Points)], Parent, Env#{x2d_m => identity}, St0);
 object({object, hull, _Ps, Children}, Parent, Env, St0) ->
     {Id, St1} = new_id(St0),
     {Mesh, St2} = mesh({hull, Children}, Env, St1),
@@ -108,16 +144,36 @@ object({object, hull, _Ps, Children}, Parent, Env, St0) ->
 object({object, Type, Ps, Children}, Parent, Env, St0) ->
     {Id, St1} = new_id(St0),
     case node_of(Type, Ps, Env) of
-        {group, Name, Local, Env1, Op} ->
+        {group, Name, Local0, Env10, Op} ->
+            %% in an extrusion the transform goes into the shapes' points
+            {Local, Env1} = case Env10 of
+                                #{x2d := {X, M}} ->
+                                    {glp_mat:identity(),
+                                     Env10#{x2d => {X, glp_mat:mul(M, Local0)}}};
+                                _ -> {Local0, Env10}
+                            end,
             St2 = add_node(#{id => Id, name => Name, parent => Parent, mesh => none,
                              local => Local}, St1),
-            {Es, St3} = children(Children, Id, Env1, St2),
+            {Es, St3} = case {Op, Env1} of
+                            {union, _} -> children(Children, Id, Env1, St2);
+                            {_, #{x2d := _}} -> children2d(Children, Id, Env1, St2);
+                            _ -> children(Children, Id, Env1, St2)
+                        end,
             {case {Op, Es} of
                  {diff, [E | Rest]} -> {diff, E, Rest};
                  {diff, []} -> {union, []};
                  {inter, _} -> {inter, Es};
                  {union, _} -> {union, Es}
              end, St3};
+        {extrude, Name, X} ->
+            St2 = add_node(#{id => Id, name => Name, parent => Parent, mesh => none,
+                             local => glp_mat:identity()}, St1),
+            {Es, St3} = children(Children, Id, Env#{x2d => {X, glp_mat:identity()}}, St2),
+            {{union, Es}, St3};
+        {shape, Name, Contours} ->
+            shape(Name, Contours, Parent, Env, St0);
+        {prim, _Name, _Geo} when is_map_key(x2d, Env) ->
+            {{union, []}, warn(io_lib:format("3D object in a 2D context: ~s", [Type]), St0)};
         {prim, Name, Geo} ->
             {Mesh, St2} = mesh(Geo, Env, St1),
             St3 = add_node(#{id => Id, name => Name, parent => Parent, mesh => Mesh,
@@ -133,6 +189,73 @@ object({object, Type, Ps, Children}, Parent, Env, St0) ->
     end;
 object(Other, _Parent, _Env, St) ->
     {{union, []}, warn(io_lib:format("not an object: ~P", [Other, 6]), St)}.
+
+%% the children of a 2D difference or intersection: all but the first
+%% extruded a little longer at both ends, so that their caps are not in
+%% the plane of the first one's (no z fighting; in OpenSCAD the 2D
+%% booleans are exact, the longer part is outside what is drawn)
+children2d([], _Id, _Env, St) -> {[], St};
+children2d([C | Cs], Id, Env, St) ->
+    K = maps:get(x2d_ext, Env, 0),
+    {E, St1} = object(C, Id, Env, St),
+    {Es, St2} = children(Cs, Id, Env#{x2d_ext => K + 1}, St1),
+    {[E | Es], St2}.
+
+%% a 2D shape: extruded as the extrusion it is in says, else a plate
+shape(Name, Contours0, Parent, Env, St0) ->
+    {Id, St1} = new_id(St0),
+    {X, Contours} =
+        case Env of
+            #{x2d := {X0, M}} ->
+                M1 = case maps:get(x2d_m, Env, M) of identity -> glp_mat:identity(); _ -> M end,
+                {X0, [[xy(glp_mat:transform(M1, {PX, PY, 0.0})) || {PX, PY} <- C]
+                      || C <- Contours0]};
+            _ ->
+                {#{type => linear, height => 1.0, center => true}, Contours0}
+        end,
+    case glp_poly:loops(Contours) of
+        [] -> {{union, []}, St0};
+        _ ->
+            X1 = case {X, maps:get(x2d_ext, Env, 0)} of
+                     {#{type := linear, height := H}, K} when K > 0 ->
+                         X#{extend => K * 0.002 * abs(H)};
+                     _ -> X
+                 end,
+            {Mesh, St2} = mesh({extrude, extrude_opts(X1, Contours), Contours}, Env, St1),
+            St3 = add_node(#{id => Id, name => Name, parent => Parent, mesh => Mesh,
+                             local => glp_mat:identity()}, St2),
+            {{prim, Id}, St3}
+    end.
+
+xy({X, Y, _}) -> {X, Y}.
+
+%% slices and segments: from the shape's size and the extrusion's $fn..
+extrude_opts(X = #{type := linear, twist := T, slices := undef, fparams := Ps}, Cs)
+  when T /= 0 ->
+    R = lists:max([0.0 | [math:sqrt(PX * PX + PY * PY) || C <- Cs, {PX, PY} <- C]]),
+    maps:remove(fparams, X#{slices => max(1, ceil(fragments(R, Ps) * abs(T) / 360))});
+extrude_opts(X = #{type := linear, slices := S}, _Cs) ->
+    maps:remove(fparams, X#{slices => case S of N when is_integer(N), N > 0 -> N; _ -> 1 end});
+extrude_opts(X = #{type := rotate, angle := A, fparams := Ps}, Cs) ->
+    R = lists:max([0.0 | [PX || C <- Cs, {PX, _} <- C]]),
+    maps:remove(fparams, X#{segments => max(1, ceil(fragments(R, Ps) * abs(A) / 360))});
+extrude_opts(X, _Cs) -> X.
+
+%% the points of 2D shapes, through their transforms (for a 2D hull)
+points2d({object, difference, _Ps, [Body | _]}, M) ->
+    points2d(Body, M);
+points2d({object, Type, Ps, Children}, M) ->
+    case node_of(Type, Ps, #{color => ?DEFAULT_COLOR}) of
+        {group, _, Local, _, _} ->
+            M1 = glp_mat:mul(M, Local),
+            lists:append([points2d(C, M1) || C <- Children]);
+        {shape, _, Cs} ->
+            [xy(glp_mat:transform(M, {X, Y, 0.0})) || C <- Cs, {X, Y} <- C];
+        {unknown, _} when Type =:= hull ->
+            lists:append([points2d(C, M) || C <- Children]);
+        _ -> []
+    end;
+points2d(_, _) -> [].
 
 children(Cs, Id, Env, St) ->
     {Es, St1} = lists:foldl(fun(C, {Acc, S}) ->
@@ -217,8 +340,57 @@ node_of(cylinder, Ps, _Env) ->
                false -> io_lib:format("cylinder h=~s r1=~s r2=~s", [num(H), num(R1), num(R2)])
            end,
     {prim, iolist_to_binary(Name), {cylinder, H, R1, R2, Center, N}};
+node_of(square, Ps, _Env) ->
+    [SX, SY] = case get(size, Ps) of
+                   [A, B | _] when is_number(A), is_number(B) -> [float(A), float(B)];
+                   N when is_number(N) -> [float(N), float(N)];
+                   _ -> [1.0, 1.0]
+               end,
+    {X0, Y0} = case get(center, Ps) =:= true of
+                   true -> {-SX / 2, -SY / 2};
+                   false -> {0.0, 0.0}
+               end,
+    {shape, label("square", [SX, SY]),
+     [[{X0, Y0}, {X0 + SX, Y0}, {X0 + SX, Y0 + SY}, {X0, Y0 + SY}]]};
+node_of(circle, Ps, _Env) ->
+    R = getf(r, Ps, 1.0),
+    N = fragments(R, Ps),
+    {shape, iolist_to_binary(io_lib:format("circle r=~s", [num(R)])),
+     [[{R * math:cos(2 * math:pi() * I / N), R * math:sin(2 * math:pi() * I / N)}
+       || I <- lists:seq(0, N - 1)]]};
+node_of(polygon, Ps, _Env) ->
+    Points = [{float(X), float(Y)} || [X, Y | _] <- list_or(get(points, Ps)),
+                                      is_number(X), is_number(Y)],
+    T = list_to_tuple(Points),
+    Contours = case get(paths, Ps) of
+                   Paths = [P | _] when is_list(P) ->
+                       [[element(I + 1, T) || I <- Path, is_integer(I),
+                                              I >= 0, I < tuple_size(T)]
+                        || Path <- Paths, is_list(Path)];
+                   _ -> [Points]
+               end,
+    {shape, iolist_to_binary(io_lib:format("polygon ~w points", [length(Points)])),
+     Contours};
+node_of(linear_extrude, Ps, _Env) ->
+    H = getf(height, Ps, 100.0),
+    Scale = case get(scale, Ps) of
+                [A, B | _] when is_number(A), is_number(B) -> {float(A), float(B)};
+                N when is_number(N) -> float(N);
+                _ -> 1.0
+            end,
+    Twist = getf(twist, Ps, 0.0),
+    {extrude, iolist_to_binary(io_lib:format("linear_extrude h=~s", [num(H)])),
+     #{type => linear, height => H, center => get(center, Ps) =:= true,
+       twist => Twist, slices => get(slices, Ps), scale => Scale, fparams => Ps}};
+node_of(rotate_extrude, Ps, _Env) ->
+    A = getf(angle, Ps, 360.0),
+    {extrude, iolist_to_binary(io_lib:format("rotate_extrude ~s", [num(A)])),
+     #{type => rotate, angle => A, fparams => Ps}};
 node_of(Type, _Ps, _Env) ->
     {unknown, iolist_to_binary(io_lib:format("~s (not drawn)", [Type]))}.
+
+list_or(L) when is_list(L) -> L;
+list_or(_) -> [].
 
 %% OpenSCAD: rotate(a=[x,y,z]) is x first, then y, then z; rotate(a, v)
 %% around the axis v; rotate(a) around z
@@ -354,6 +526,10 @@ tessellate({cube, [SX, SY, SZ], Center}) ->
              {{0.0, 0.0, -1.0}, [{X0,Y0,Z0}, {X0,Y1,Z0}, {X1,Y1,Z0}, {X1,Y0,Z0}]},
              {{0.0, 0.0, 1.0},  [{X0,Y0,Z1}, {X1,Y0,Z1}, {X1,Y1,Z1}, {X0,Y1,Z1}]}],
     quads(Faces);
+tessellate({extrude, X = #{type := linear}, Contours}) ->
+    glp_poly:linear_extrude(Contours, X);
+tessellate({extrude, X = #{type := rotate}, Contours}) ->
+    glp_poly:rotate_extrude(Contours, X);
 tessellate({hull, Children}) ->
     glp_hull:mesh(lists:append([corners(C, glp_mat:identity()) || C <- Children]));
 %% rings at the middle of (N+1) div 2 bands, a pole cap on each end
@@ -417,9 +593,11 @@ corners({object, Type, Ps, Children}, M) ->
         {prim, _, Geo} ->
             {Pos, _, _} = tessellate(Geo),
             [glp_mat:transform(M, P) || P <- Pos];
+        {shape, _, Cs} ->
+            [glp_mat:transform(M, {X, Y, 0.0}) || C <- Cs, {X, Y} <- C];
         {unknown, _} when Type =:= hull ->
             lists:append([corners(C, M) || C <- Children]);
-        {unknown, _} -> []
+        _ -> []
     end;
 corners(_, _) -> [].
 

@@ -8,6 +8,7 @@
 %%%   .glb .gltf        glp_gltf
 %%%   .obj .bzw         glp_e3d    via the wings e3d importers
 %%%   .scad             glp_scad   OpenSCAD, evaluated with scad
+%%%   .dxf              glp_scad   2D drawing: a plate per layer (scad)
 %%%
 %%% Coordinates are Z up: an importer tells the file's up axis
 %%% (up => y | z, glTF and e3d are Y up), load/2 then puts a root node
@@ -47,7 +48,7 @@
 -export([default_material/0, material/1]).
 -export([soup/5, positions_bbox/1, f32/1]).
 
-extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw", ".stl", ".scad"].
+extensions() -> [".3ds", ".glb", ".gltf", ".obj", ".bzw", ".stl", ".scad", ".dxf"].
 
 importer(Filename) ->
     case string:lowercase(filename:extension(Filename)) of
@@ -58,6 +59,7 @@ importer(Filename) ->
         ".obj" -> glp_e3d;
         ".bzw" -> glp_e3d;
         ".scad" -> glp_scad;
+        ".dxf" -> glp_scad;
         Ext -> {error, {unknown_format, Ext}}
     end.
 
