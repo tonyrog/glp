@@ -127,7 +127,10 @@ compute() ->
     ctx(),
     S = glp:createShader(?GL_COMPUTE_SHADER),
     E = glp:getError(),
-    #{create_compute_shader => S, gl_error => E}.
+    case S of
+        0 -> error({no_compute_shaders, #{gl_error => E}});
+        _ -> glp:deleteShader(S), #{create_compute_shader => S, gl_error => E}
+    end.
 
 opencl() ->
     case code:which(cl) of
